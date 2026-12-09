@@ -38,9 +38,9 @@ function resolveAutoTheme(): ResolvedThemeId {
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-color-scheme: light)').matches;
   if (prefersLight || (hour >= 6 && hour < 18)) {
-    return 'daybreak-light';
+    return 'arctic-light';
   }
-  return 'aurora-night';
+  return 'midnight-aurora';
 }
 
 function hexToRgb(hex: string): string {
@@ -62,9 +62,9 @@ export const SettingsProvider: React.FC<{
 }> = ({ settings, language, onChangeSettings, children }) => {
   const [autoTick, setAutoTick] = useState(0);
 
-  // Listen to device color-scheme & hourly check when Auto theme is selected
+  // Listen to device color-scheme & hourly check when Auto/System theme is selected
   useEffect(() => {
-    if (settings.appearance.theme !== 'auto') return;
+    if (settings.appearance.theme !== 'auto' && settings.appearance.theme !== 'system') return;
     const mq = window.matchMedia?.('(prefers-color-scheme: light)');
     const onMq = () => setAutoTick((t) => t + 1);
     mq?.addEventListener?.('change', onMq);
@@ -77,10 +77,17 @@ export const SettingsProvider: React.FC<{
 
   const resolvedTheme: ResolvedThemeId = useMemo(() => {
     void autoTick;
-    if (settings.appearance.theme === 'auto') {
+    const t = settings.appearance.theme;
+    if (t === 'auto' || t === 'system') {
       return resolveAutoTheme();
     }
-    return settings.appearance.theme;
+    if (t === 'aurora-night') return 'midnight-aurora';
+    if (t === 'daybreak-light') return 'arctic-light';
+    if (t === 'solar-flare') return 'sunset-studio';
+    if (t === 'ocean-drift') return 'ocean-abyss';
+    if (t === 'sakura-dusk') return 'cosmic';
+    if (t === 'neon-grid') return 'cyber-neon';
+    return t as ResolvedThemeId;
   }, [settings.appearance.theme, autoTick]);
 
   const themeDef = THEME_DEFINITIONS[resolvedTheme];
@@ -109,6 +116,10 @@ export const SettingsProvider: React.FC<{
     root.classList.toggle('colorblind-mode', settings.accessibility.colorBlindPalette);
 
     // Dynamic theme & appearance CSS variables
+    const intensity = settings.appearance.intensity || 'refined';
+    root.setAttribute('data-intensity', intensity);
+    root.classList.toggle('theme-bold', intensity === 'bold');
+
     const accent = settings.appearance.accentColor || themeDef.defaultAccent;
     root.style.setProperty('--lp-canvas', themeDef.canvasBg);
     root.style.setProperty('--lp-canvas-to', themeDef.canvasTo);
@@ -124,7 +135,14 @@ export const SettingsProvider: React.FC<{
     root.style.setProperty('--lp-glow-a', themeDef.auroraGlowA);
     root.style.setProperty('--lp-glow-b', themeDef.auroraGlowB);
     root.style.setProperty('--lp-glow-c', themeDef.auroraGlowC);
-    root.style.setProperty('--lp-radius', `${settings.appearance.roundness}px`);
+
+    const roundnessVal =
+      settings.appearance.cornerRoundness === 'sharp'
+        ? 4
+        : settings.appearance.cornerRoundness === 'pill'
+        ? 28
+        : settings.appearance.roundness || 16;
+    root.style.setProperty('--lp-radius', `${roundnessVal}px`);
     root.style.setProperty('--lp-anim-speed', `${settings.animations.speed}`);
     root.style.setProperty(
       '--lp-font-display',
@@ -254,8 +272,15 @@ export const SettingsProvider: React.FC<{
   const setThemeWithReveal = useCallback(
     (themeId: ThemeId, originEvent?: { clientX?: number; clientY?: number }) => {
       triggerCircularReveal(() => {
-        const nextPalette =
-          themeId === 'auto' ? THEME_DEFINITIONS[resolveAutoTheme()] : THEME_DEFINITIONS[themeId];
+        const resolved =
+          themeId === 'auto' || themeId === 'system'
+            ? resolveAutoTheme()
+            : themeId === 'aurora-night'
+            ? 'midnight-aurora'
+            : themeId === 'daybreak-light'
+            ? 'arctic-light'
+            : (themeId as ResolvedThemeId);
+        const nextPalette = THEME_DEFINITIONS[resolved] || THEME_DEFINITIONS['midnight-aurora'];
         updateAppearance({
           theme: themeId,
           accentColor: nextPalette.defaultAccent,
@@ -267,8 +292,8 @@ export const SettingsProvider: React.FC<{
 
   const toggleDaybreakWithReveal = useCallback(
     (originEvent?: { clientX?: number; clientY?: number }) => {
-      const nextTheme: ThemeId =
-        resolvedTheme === 'daybreak-light' ? 'aurora-night' : 'daybreak-light';
+      const isLight = resolvedTheme === 'arctic-light' || resolvedTheme === 'daybreak-light';
+      const nextTheme: ThemeId = isLight ? 'midnight-aurora' : 'arctic-light';
       setThemeWithReveal(nextTheme, originEvent);
     },
     [resolvedTheme, setThemeWithReveal]

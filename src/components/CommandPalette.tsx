@@ -10,7 +10,7 @@ import {
 import { SOUND_PACKS, THEME_DEFINITIONS } from '../data/themes';
 import { useSettings } from '../context/SettingsContext';
 import { useSound } from '../hooks/useSound';
-import { ActivePage, OpportunityMatch, ThemeId } from '../types/launchpad';
+import { ActivePage, OpportunityMatch, ResolvedThemeId, ThemeId } from '../types/launchpad';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -63,7 +63,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     list.push({
       id: 'act-copilot',
-      label: 'Ask Launch Copilot AI',
+      label: 'Ask NOVA AI Navigator',
       badge: 'Action',
       run: () => {
         onClose();
@@ -92,7 +92,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       });
     });
 
-    (Object.keys(THEME_DEFINITIONS) as Exclude<ThemeId, 'auto'>[]).forEach((tid) => {
+    (Object.keys(THEME_DEFINITIONS) as ResolvedThemeId[]).forEach((tid) => {
       list.push({
         id: `theme-${tid}`,
         label: `Switch Theme: ${THEME_DEFINITIONS[tid].name}`,

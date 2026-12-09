@@ -1,5 +1,5 @@
 import { CITIES } from '../data/categories';
-import { Opportunity, OpportunityMatch, UserProfile } from '../types/launchpad';
+import { Opportunity, OpportunityMatch, UserProfile, UserRank } from '../types/launchpad';
 
 const CITY_LOOKUP = new Map(CITIES.map((c) => [c.name.toLowerCase(), c]));
 
@@ -181,3 +181,19 @@ export function formatDeadlineCountdown(deadlineISO: string): { label: string; u
   }
   return { label: `Closes in ${days}d ${hours}h`, urgent: days <= 2 };
 }
+
+export function getUserRank(points: number): UserRank {
+  if (points >= 1000) return 'Cosmic Icon';
+  if (points >= 800) return 'Legend';
+  if (points >= 650) return 'Admiral';
+  if (points >= 500) return 'Captain';
+  if (points >= 380) return 'Commander';
+  if (points >= 280) return 'Pilot';
+  if (points >= 200) return 'Navigator';
+  if (points >= 140) return 'Pathfinder';
+  if (points >= 90) return 'Explorer';
+  if (points >= 50) return 'Cadet';
+  if (points >= 25) return 'Apprentice';
+  return 'Rookie';
+}
+

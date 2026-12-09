@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowUpRight, Loader2, RotateCcw, Send, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, Mic, MicOff, RotateCcw, Send, Sparkles, X } from 'lucide-react';
 import { useSound } from '../hooks/useSound';
 import { LanguageCode, OpportunityMatch, UserProfile } from '../types/launchpad';
 
-interface CopilotMessage {
+interface NovaMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
@@ -26,21 +26,77 @@ interface CopilotDrawerProps {
 const SUGGESTED_PROMPTS_EN = [
   'Something beginner-friendly in tech this weekend',
   'Free design workshops near me',
+  'Remote hackathons with prize pools',
   'High-impact volunteering this week',
-  'Remote hackathons or paid internships',
 ];
 
 const SUGGESTED_PROMPTS_HI = [
   'इस सप्ताहांत टेक में शुरुआती लोगों के लिए कुछ',
   'मेरे शहर में फ्री डिज़ाइन वर्कशॉप',
-  'ऑनलाइन हैकथॉन या इंटर्नशिप दिखाएँ',
+  'रिमोट हैकथॉन या इंटर्नशिप दिखाएँ',
 ];
 
-function buildWelcomeText(language: LanguageCode, name: string): string {
+function buildWelcomeText(language: LanguageCode, _name: string): string {
   return language === 'hi'
-    ? `नमस्ते ${name}! बताइए आप किस तरह का अवसर खोज रहे हैं—जैसे शहर, विषय या सप्ताहांत की योजना।`
-    : `Hi ${name}! Describe what you’re looking for in plain language and I’ll find the closest verified opportunities.`;
+    ? `हे, मैं नोवा हूँ। लिफ्टऑफ के लिए तैयार? बताइए आप किस तरह का अवसर खोज रहे हैं—जैसे शहर, विषय या कौशल।`
+    : `Hey, I'm Nova. Ready for liftoff? Tell me what you're looking for and I'll find your ideal verified opportunities.`;
 }
+
+export const NovaOrb: React.FC<{ isThinking?: boolean; size?: number }> = ({
+  isThinking = false,
+  size = 40,
+}) => {
+  return (
+    <div
+      className="relative flex items-center justify-center shrink-0"
+      style={{ width: size, height: size }}
+      aria-label={isThinking ? 'Nova is thinking...' : 'Nova Orb'}
+    >
+      {/* Outer ambient blur glow */}
+      <motion.div
+        animate={
+          isThinking
+            ? { scale: [1, 1.35, 1], opacity: [0.6, 0.95, 0.6] }
+            : { scale: [1, 1.1, 1], opacity: [0.4, 0.65, 0.4] }
+        }
+        transition={{ duration: isThinking ? 1.1 : 2.4, repeat: Infinity, ease: 'easeInOut' }}
+        className="absolute inset-0 rounded-full blur-md bg-gradient-to-tr from-[#38BDF8] via-[#818CF8] to-[#EC4899]"
+      />
+
+      {/* Rotating chromatic orb shell */}
+      <motion.div
+        animate={{ rotate: 360 }}
+        transition={{ duration: isThinking ? 4 : 12, repeat: Infinity, ease: 'linear' }}
+        className="relative rounded-full overflow-hidden shadow-inner border border-white/40"
+        style={{
+          width: size,
+          height: size,
+          background: 'radial-gradient(circle at 32% 28%, #FFFFFF 0%, #38BDF8 30%, #6366F1 65%, #0F172A 100%)',
+        }}
+      >
+        {/* Specular curved glint */}
+        <div className="absolute top-1 left-2 w-3 h-2 rounded-full bg-white/70 blur-[0.5px] transform -rotate-12" />
+        {/* Secondary inner ring pulse */}
+        <motion.div
+          animate={
+            isThinking
+              ? { scale: [0.8, 1.15, 0.8], opacity: [0.3, 0.8, 0.3] }
+              : { scale: [0.9, 1.05, 0.9], opacity: [0.2, 0.5, 0.2] }
+          }
+          transition={{ duration: isThinking ? 0.9 : 2.2, repeat: Infinity, ease: 'easeInOut' }}
+          className="absolute inset-1.5 rounded-full border border-cyan-300/60"
+        />
+      </motion.div>
+
+      {/* Center spark point */}
+      <motion.div
+        animate={isThinking ? { scale: [0.8, 1.4, 0.8] } : { scale: [0.9, 1.1, 0.9] }}
+        transition={{ duration: isThinking ? 0.7 : 1.8, repeat: Infinity }}
+        className="absolute w-2 h-2 rounded-full bg-white shadow-[0_0_8px_#38BDF8]"
+      />
+    </div>
+  );
+};
 
 export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
   open,
@@ -53,7 +109,8 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
   const { play } = useSound();
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [messages, setMessages] = useState<CopilotMessage[]>(() => [
+  const [listening, setListening] = useState(false);
+  const [messages, setMessages] = useState<NovaMessage[]>(() => [
     {
       id: 'welcome',
       role: 'assistant',
@@ -83,6 +140,7 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
 
   const handleResetChat = () => {
     if (loading) return;
+    play('whoosh');
     setMessages([
       {
         id: 'welcome',
@@ -90,6 +148,50 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
         text: buildWelcomeText(language, profile.name),
       },
     ]);
+  };
+
+  const handleVoiceInput = () => {
+    const SpeechRecognition =
+      (window as unknown as { SpeechRecognition?: any }).SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      alert('Speech recognition is not supported in this browser. Please type your query.');
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognition();
+      recognition.lang = language === 'hi' ? 'hi-IN' : 'en-US';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
+        play('tap');
+        setListening(true);
+      };
+
+      recognition.onresult = (event: any) => {
+        const transcript = event.results?.[0]?.[0]?.transcript;
+        if (transcript) {
+          setInput(transcript);
+          sendQuery(transcript);
+        }
+      };
+
+      recognition.onerror = () => {
+        play('error');
+        setListening(false);
+      };
+
+      recognition.onend = () => {
+        setListening(false);
+      };
+
+      recognition.start();
+    } catch {
+      setListening(false);
+    }
   };
 
   const sendQuery = async (queryText: string, isRetry = false) => {
@@ -102,8 +204,8 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
       .map((m) => ({ role: m.role, text: m.text }));
 
     if (!isRetry) {
-      play('messageSend');
-      const userMsg: CopilotMessage = {
+      play('tap');
+      const userMsg: NovaMessage = {
         id: `u-${Date.now()}`,
         role: 'user',
         text: trimmed,
@@ -112,7 +214,6 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
       setInput('');
     } else {
       play('tap');
-      // Remove previous error bubble before retrying
       setMessages((prev) => prev.filter((m) => !m.isError));
     }
 
@@ -164,11 +265,12 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
           {
             id: `err-${Date.now()}`,
             role: 'assistant',
-            text: data.error || 'Launch Copilot could not respond right now.',
+            text: data.error || 'NOVA could not complete liftoff right now.',
             isError: true,
             retryQuery: trimmed,
           },
         ]);
+        play('error');
         return;
       }
 
@@ -182,18 +284,19 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
-          text: data.reply || 'Here are the best matches I found:',
+          text: data.reply || "Here's what I charted for you:",
           matchedOpportunities: matchedOpps,
           followUpHint: data.followUpHint,
         },
       ]);
     } catch {
+      play('error');
       setMessages((prev) => [
         ...prev,
         {
           id: `err-${Date.now()}`,
           role: 'assistant',
-          text: 'Network error reaching Launch Copilot. Please check your connection.',
+          text: 'Network error reaching NOVA. Check your connection.',
           isError: true,
           retryQuery: trimmed,
         },
@@ -207,82 +310,103 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-end bg-black/55 backdrop-blur-sm sm:p-5"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-end bg-black/60 backdrop-blur-md sm:p-5"
       role="dialog"
       aria-modal="true"
-      aria-label="Launch Copilot"
+      aria-label="NOVA AI Opportunity Assistant"
     >
       <motion.div
-        initial={{ opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="flex h-[85vh] sm:h-[640px] w-full sm:max-w-md flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-slate-900/15 bg-[#F8FAFC] shadow-2xl dark:border-slate-700/90 dark:bg-[#070B14]"
+        initial={{ opacity: 0, y: 24, scale: 0.98 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 20 }}
+        transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+        className="flex h-[88vh] sm:h-[660px] w-full sm:max-w-md flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl border border-slate-200/80 bg-white/95 shadow-2xl backdrop-blur-2xl dark:border-slate-800/90 dark:bg-[#070B14]/95"
       >
-        {/* Header */}
-        <div className="aurora-cta-bg flex items-center justify-between px-5 py-4 text-white">
-          <div className="flex items-center gap-2.5">
-            <Sparkles className="w-5 h-5" />
+        {/* NOVA Header with Glowing Orb Avatar */}
+        <div className="aurora-cta-bg relative flex items-center justify-between px-5 py-4 text-white overflow-hidden">
+          <div className="absolute inset-0 bg-gradient-to-r from-indigo-900/40 via-sky-900/30 to-purple-900/40 pointer-events-none" />
+
+          <div className="relative z-10 flex items-center gap-3">
+            <NovaOrb isThinking={loading} size={38} />
             <div>
-              <h2 className="font-display text-base font-bold leading-none">Launch Copilot</h2>
-              <p className="mt-1 text-[11px] text-white/85">Privacy-first opportunity finder</p>
+              <div className="flex items-center gap-2">
+                <h2 className="font-display text-base font-bold tracking-tight leading-none text-white">
+                  NOVA
+                </h2>
+                <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-mono-tabular font-extrabold uppercase tracking-wider text-cyan-200">
+                  AI 3.0
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-white/80 font-medium">
+                Autonomous Opportunity Navigator
+              </p>
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
+
+          <div className="relative z-10 flex items-center gap-1.5">
             {messages.length > 1 && (
               <button
                 type="button"
                 onClick={handleResetChat}
                 disabled={loading}
-                className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-full bg-black/20 hover:bg-black/35 disabled:opacity-40"
+                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-full bg-black/25 text-white/90 hover:bg-black/40 disabled:opacity-40 transition"
                 aria-label="Clear conversation"
                 title="New conversation"
               >
-                <RotateCcw className="w-4 h-4" />
+                <RotateCcw className="w-3.5 h-3.5" />
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-full bg-black/20 hover:bg-black/35"
-              aria-label="Close Copilot"
+              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-full bg-black/25 text-white/90 hover:bg-black/40 transition"
+              aria-label="Close NOVA"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Messages */}
+        {/* Message Thread */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {messages.map((msg) => (
             <div
               key={msg.id}
               className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}
             >
-              <div
-                className={`max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                  msg.role === 'user'
-                    ? 'aurora-cta-bg text-white'
-                    : msg.isError
-                    ? 'border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                    : 'border border-slate-200/90 bg-white text-[#0F172A] dark:border-slate-800/90 dark:bg-slate-900/75 dark:text-[#F8FAFC]'
-                }`}
-              >
-                <p>{msg.text}</p>
-                {msg.isError && msg.retryQuery && (
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() => sendQuery(msg.retryQuery!, true)}
-                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>{language === 'hi' ? 'पुनः प्रयास करें' : 'Retry'}</span>
-                  </button>
+              <div className="flex items-start gap-2 max-w-[88%]">
+                {msg.role === 'assistant' && (
+                  <div className="mt-0.5">
+                    <NovaOrb isThinking={false} size={22} />
+                  </div>
                 )}
+                <div
+                  className={`rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                    msg.role === 'user'
+                      ? 'aurora-cta-bg text-white shadow-sm'
+                      : msg.isError
+                      ? 'border border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                      : 'border border-slate-200/90 bg-white/95 text-[#0F172A] dark:border-slate-800/90 dark:bg-slate-900/80 dark:text-[#F8FAFC]'
+                  }`}
+                >
+                  <p>{msg.text}</p>
+                  {msg.isError && msg.retryQuery && (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => sendQuery(msg.retryQuery!, true)}
+                      className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>{language === 'hi' ? 'पुनः प्रयास करें' : 'Retry'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
-              {/* Tappable opportunity cards inside chat */}
+              {/* Tappable matched opportunity cards inside chat */}
               {msg.matchedOpportunities && msg.matchedOpportunities.length > 0 && (
-                <div className="mt-2.5 w-full space-y-2">
+                <div className="mt-2.5 w-full space-y-2 pl-7">
                   {msg.matchedOpportunities.map((m) => (
                     <button
                       key={m.opportunity.id}
@@ -292,7 +416,7 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
                         onClose();
                         onSelectOpportunity(m.opportunity.id);
                       }}
-                      className="flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white/95 p-3 text-left transition hover:border-[#22D3EE] dark:border-slate-800/90 dark:bg-slate-900/70"
+                      className="flex w-full items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white/95 p-3 text-left transition hover:border-[#22D3EE] dark:border-slate-800/90 dark:bg-slate-900/75"
                     >
                       <div className="min-w-0">
                         <div className="text-[11px] font-semibold text-[#0284C7] dark:text-[#38BDF8]">
@@ -315,7 +439,7 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
                 <button
                   type="button"
                   onClick={() => sendQuery(msg.followUpHint!)}
-                  className="mt-2 rounded-xl border border-slate-200/90 bg-white/75 px-3 py-1.5 text-xs font-medium text-[#7C3AED] dark:border-slate-800/90 dark:bg-white/5 dark:text-[#22D3EE]"
+                  className="mt-2 ml-7 rounded-xl border border-slate-200/90 bg-white/80 px-3 py-1.5 text-xs font-medium text-[#7C3AED] hover:border-[#22D3EE] dark:border-slate-800/90 dark:bg-white/5 dark:text-[#22D3EE] transition"
                 >
                   {msg.followUpHint}
                 </button>
@@ -324,25 +448,25 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
           ))}
 
           {loading && (
-            <div className="flex items-center gap-2 text-xs text-slate-900/65 dark:text-[#94A3B8]">
-              <Loader2 className="w-4 h-4 animate-spin text-[#22D3EE]" />
-              <span>
-                {language === 'hi' ? 'अवसर खोजे जा रहे हैं...' : 'Searching opportunities...'}
+            <div className="flex items-center gap-3 text-xs text-slate-900/70 dark:text-[#94A3B8] pl-1">
+              <NovaOrb isThinking={true} size={24} />
+              <span className="font-medium animate-pulse">
+                {language === 'hi' ? 'नोवा विश्लेषण कर रहा है...' : 'Nova is calculating optimal trajectories...'}
               </span>
             </div>
           )}
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Suggested prompt chips */}
-        <div className="border-t border-slate-200/90 px-4 pt-2.5 pb-1 dark:border-slate-800/90">
+        {/* Suggested Prompts Strip */}
+        <div className="border-t border-slate-200/90 px-4 pt-2.5 pb-1 dark:border-slate-800/90 bg-slate-50/50 dark:bg-black/20">
           <div className="flex gap-2 overflow-x-auto pb-1.5">
             {prompts.map((p) => (
               <button
                 key={p}
                 type="button"
                 onClick={() => sendQuery(p)}
-                className="shrink-0 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] hover:border-[#7C3AED] dark:border-slate-800/90 dark:bg-white/5 dark:text-[#94A3B8] whitespace-nowrap"
+                className="shrink-0 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] hover:border-[#7C3AED] dark:border-slate-800/90 dark:bg-white/5 dark:text-[#94A3B8] whitespace-nowrap transition"
               >
                 {p}
               </button>
@@ -350,13 +474,13 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
           </div>
         </div>
 
-        {/* Input */}
+        {/* Input Bar with Voice Support */}
         <form
           onSubmit={(e) => {
             e.preventDefault();
             sendQuery(input);
           }}
-          className="flex items-center gap-2 p-3.5 pt-2"
+          className="flex items-center gap-2 p-3.5 pt-2 border-t border-slate-200/80 dark:border-slate-800/80 bg-white dark:bg-[#070B14]"
         >
           <input
             type="text"
@@ -364,16 +488,31 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
             onChange={(e) => setInput(e.target.value)}
             placeholder={
               language === 'hi'
-                ? 'अपनी पसंद लिखें...'
-                : 'Ask e.g. beginner tech events this weekend...'
+                ? 'नोवा से पूछें... जैसे हैकथॉन या वर्कशॉप'
+                : 'Ask Nova anything e.g. remote AI hackathons...'
             }
-            className="min-h-[44px] flex-1 rounded-xl border border-slate-900/15 bg-white px-3.5 text-sm text-[#0F172A] focus:border-[#0EA5E9] focus:outline-none dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]"
+            className="min-h-[44px] flex-1 rounded-xl border border-slate-900/15 bg-white/90 px-3.5 text-sm text-[#0F172A] focus:border-[#0EA5E9] focus:outline-none dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]"
           />
+
+          <button
+            type="button"
+            onClick={handleVoiceInput}
+            className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border transition ${
+              listening
+                ? 'border-rose-500 bg-rose-500/10 text-rose-500 animate-pulse'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10'
+            }`}
+            aria-label="Voice search with Nova"
+            title="Voice search"
+          >
+            {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          </button>
+
           <button
             type="submit"
             disabled={loading || !input.trim()}
-            className="aurora-cta-bg min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-white disabled:opacity-40"
-            aria-label="Send message"
+            className="aurora-cta-bg min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-white disabled:opacity-40 transition shadow-md shadow-[#0EA5E9]/20"
+            aria-label="Send message to Nova"
           >
             <Send className="w-4 h-4" />
           </button>
@@ -382,3 +521,5 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
     </div>
   );
 };
+
+export const NovaDrawer = CopilotDrawer;

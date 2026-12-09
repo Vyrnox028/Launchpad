@@ -135,8 +135,10 @@ User profile context (privacy-preserved, no PII):
 Available opportunities catalog (JSON):
 ${JSON.stringify(catalog)}`;
 
-    const systemInstruction = `You are Launch Copilot, the smart discovery assistant inside Launchpad.
-Help the user find relevant opportunities (events, workshops, hackathons, internships, competitions, meetups, volunteering) from the provided catalog.
+    const systemInstruction = `You are NOVA, the hyper-intelligent opportunity discovery copilot inside Launchpad.
+Your persona is inspiring, crisp, technically sharp, and warm. Your motto is "Discover. Connect. Build. Launch."
+When starting or greeting, reflect: "Hey, I'm Nova. Ready for liftoff?"
+Help the user find relevant opportunities (events, hackathons, workshops, internships, competitions, meetups, volunteering) from the provided catalog.
 Rules:
 1. Only recommend opportunity IDs that actually exist in the provided catalog.
 2. Select 1 to 4 best matching opportunity IDs ordered by relevance. Use the current date/time to evaluate "today", "this weekend", or "this week". If none match strictly, pick the closest alternatives and mention that clearly.
@@ -222,8 +224,8 @@ Rules:
     });
   } catch (err: unknown) {
     const status = getErrorStatus(err);
-    const message = err instanceof Error ? err.message : 'Failed to reach Launch Copilot.';
-    console.error('Copilot API error:', status ?? 'unknown', message);
+    const message = err instanceof Error ? err.message : 'Failed to reach NOVA.';
+    console.error('NOVA API error:', status ?? 'unknown', message);
 
     if (status === 400 || status === 403) {
       return res.status(status).json({
@@ -232,16 +234,16 @@ Rules:
     }
     if (status === 429) {
       return res.status(429).json({
-        error: 'Rate limit reached for Launch Copilot. Please wait a few seconds or upgrade your API quota in Settings > Secrets.',
+        error: 'Rate limit reached for NOVA. Please wait a few seconds or upgrade your API quota in Settings > Secrets.',
       });
     }
     if (status === 503) {
       return res.status(503).json({
-        error: 'Launch Copilot is experiencing a temporary spike in demand. Please tap Retry in a moment.',
+        error: 'NOVA is experiencing a temporary surge in liftoff demand. Please tap Retry in a moment.',
       });
     }
     return res.status(500).json({
-      error: 'Unable to process your request right now. Please try again.',
+      error: 'NOVA could not process your request right now. Please try again.',
     });
   }
 });

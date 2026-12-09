@@ -86,15 +86,17 @@ const SECTIONS: {
 ];
 
 const SOUND_PADS: { cue: SoundName; label: string }[] = [
-  { cue: 'tap', label: 'UI Tap' },
-  { cue: 'chipSelect', label: 'Chip Select' },
-  { cue: 'save', label: 'Bookmark' },
-  { cue: 'register', label: 'Register Fanfare' },
-  { cue: 'badge', label: 'Badge Unlock' },
-  { cue: 'notification', label: 'Notify Jingle' },
-  { cue: 'launch', label: 'Rocket Liftoff' },
-  { cue: 'golden', label: 'Golden Sparkle' },
-  { cue: 'error', label: 'Soft Error' },
+  { cue: 'tap', label: '1. UI Tap' },
+  { cue: 'chipSelect', label: '2. Chip Select' },
+  { cue: 'toggle', label: '3. Toggle' },
+  { cue: 'sparkle', label: '4. Bookmark Sparkle' },
+  { cue: 'notification', label: '5. Notification' },
+  { cue: 'success', label: '6. Success Chime' },
+  { cue: 'levelUp', label: '7. Level-Up Fanfare' },
+  { cue: 'error', label: '8. Error Buzz' },
+  { cue: 'whoosh', label: '9. Whoosh' },
+  { cue: 'rocketLaunch', label: '10. Rocket Launch' },
+  { cue: 'golden', label: '★ Golden Sparkle' },
 ];
 
 const PIANO_LABELS = ['C4', 'D4', 'E4', 'G4', 'A4', 'C5', 'D5', 'E5', 'G5', 'A5', 'C6', 'D6', 'E6', 'G6', 'A6'];
@@ -268,26 +270,69 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {effectiveSection === 'appearance' && (
             <div className="space-y-6">
               <div>
-                <h2 className="font-display text-lg font-bold">Aurora Launch 2.0 Themes</h2>
-                <p className="text-xs text-slate-900/65 dark:text-[#94A3B8]">
-                  Active resolved palette: <strong className="capitalize">{resolvedTheme.replace('-', ' ')}</strong>
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                  <div>
+                    <h2 className="font-display text-lg font-bold">Launchpad 3.0 Themes</h2>
+                    <p className="text-xs text-slate-900/65 dark:text-[#94A3B8]">
+                      Active resolved palette: <strong className="capitalize">{resolvedTheme.replace('-', ' ')}</strong>
+                    </p>
+                  </div>
+
+                  {/* Refined / Bold intensity switch */}
+                  <div className="flex items-center gap-1.5 p-1 rounded-xl border border-slate-200/90 bg-white/70 dark:border-white/10 dark:bg-white/5">
+                    <span className="text-[11px] font-semibold px-2 text-slate-500 dark:text-slate-400">Intensity:</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        play('chipSelect');
+                        updateAppearance({ intensity: 'refined' });
+                      }}
+                      className={`px-3 py-1 text-xs font-semibold rounded-lg transition ${
+                        (settings.appearance.intensity || 'refined') === 'refined'
+                          ? 'aurora-cta-bg text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      Refined
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        play('chipSelect');
+                        updateAppearance({ intensity: 'bold' });
+                      }}
+                      className={`px-3 py-1 text-xs font-semibold rounded-lg transition ${
+                        settings.appearance.intensity === 'bold'
+                          ? 'aurora-cta-bg text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      Bold
+                    </button>
+                  </div>
+                </div>
 
                 <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {(
                     [
-                      'aurora-night',
-                      'solar-flare',
-                      'ocean-drift',
-                      'sakura-dusk',
-                      'neon-grid',
-                      'daybreak-light',
-                      'auto',
+                      'midnight-aurora',
+                      'obsidian-pro',
+                      'arctic-light',
+                      'cosmic',
+                      'emerald-matrix',
+                      'sunset-studio',
+                      'cosmic-blaze',
+                      'cyber-neon',
+                      'royal-gold',
+                      'ocean-abyss',
+                      'system',
                     ] as ThemeId[]
                   ).map((tid) => {
                     const active = settings.appearance.theme === tid;
                     const def =
-                      tid === 'auto' ? THEME_DEFINITIONS['aurora-night'] : THEME_DEFINITIONS[tid];
+                      tid === 'system' || tid === 'auto'
+                        ? THEME_DEFINITIONS['midnight-aurora']
+                        : THEME_DEFINITIONS[tid] || THEME_DEFINITIONS['midnight-aurora'];
                     return (
                       <button
                         key={tid}
@@ -298,34 +343,76 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         }}
                         className={`rounded-2xl border p-3 text-left transition ${
                           active
-                            ? 'border-[#22D3EE] ring-2 ring-[#22D3EE]/35'
+                            ? 'border-[#22D3EE] ring-2 ring-[#22D3EE]/35 shadow-md'
                             : 'border-slate-200/90 dark:border-white/10 hover:border-[#22D3EE]/50'
                         }`}
                       >
                         <div
-                          className="h-10 w-full rounded-xl mb-2 border border-white/15 flex items-center justify-end px-2"
+                          className="h-12 w-full rounded-xl mb-2.5 border border-white/15 flex items-center justify-between px-3 overflow-hidden"
                           style={{
                             background:
-                              tid === 'auto'
-                                ? 'linear-gradient(135deg, #070B1A 50%, #EEF2FF 50%)'
-                                : `linear-gradient(135deg, ${def.canvasBg}, ${def.defaultAccent}, ${def.accentSecondary})`,
+                              tid === 'system' || tid === 'auto'
+                                ? 'linear-gradient(135deg, #070B1A 50%, #F8FAFC 50%)'
+                                : `linear-gradient(135deg, ${def.canvasBg} 0%, ${def.defaultAccent} 55%, ${def.accentSecondary} 100%)`,
                           }}
                         >
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="h-3 w-3 rounded-full border border-white/40"
+                              style={{ backgroundColor: def.defaultAccent }}
+                            />
+                            <span
+                              className="h-3 w-3 rounded-full border border-white/40"
+                              style={{ backgroundColor: def.accentSecondary }}
+                            />
+                          </div>
                           {active && (
-                            <span className="rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-[#0F172A]">
+                            <span className="rounded-full bg-white/95 px-2 py-0.5 text-[10px] font-bold text-[#0F172A] shadow-sm">
                               Active
                             </span>
                           )}
                         </div>
-                        <div className="font-display text-xs font-bold">
-                          {tid === 'auto' ? 'Auto (Follow Device / Time)' : def.name}
+                        <div className="font-display text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                          {tid === 'system' || tid === 'auto' ? 'System Default' : def.name}
                         </div>
-                        <div className="text-[11px] opacity-70 line-clamp-1">
-                          {tid === 'auto' ? 'Switches to Daybreak during daylight' : def.tagline}
+                        <div className="text-[11px] opacity-70 line-clamp-1 text-slate-600 dark:text-slate-400">
+                          {tid === 'system' || tid === 'auto' ? 'Matches OS light / dark preference' : def.tagline}
                         </div>
                       </button>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* Corner Roundness Controls */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-200/80 dark:border-white/10">
+                <div>
+                  <div className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">Corner Roundness</div>
+                  <div className="text-[11px] text-slate-500 dark:text-[#94A3B8]">
+                    Control edge sharpness across all cards, buttons, and inputs
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-900/5 dark:bg-white/10">
+                  {(['sharp', 'default', 'pill'] as const).map((cr) => (
+                    <button
+                      key={cr}
+                      type="button"
+                      onClick={() => {
+                        play('chipSelect');
+                        updateAppearance({
+                          cornerRoundness: cr,
+                          roundness: cr === 'sharp' ? 4 : cr === 'pill' ? 28 : 16,
+                        });
+                      }}
+                      className={`px-3 py-1 text-xs font-semibold rounded-lg capitalize transition ${
+                        (settings.appearance.cornerRoundness || 'default') === cr
+                          ? 'aurora-cta-bg text-white shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {cr}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -1267,47 +1354,73 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {/* 9. ACCOUNT & BACKUP */}
           {effectiveSection === 'account' && (
-            <div className="space-y-5">
-              <h2 className="font-display text-lg font-bold">Settings Backup & Sync</h2>
-              <p className="text-xs text-slate-900/70 dark:text-[#94A3B8]">
-                Export your entire Aurora 2.0 visual theme, Sound Lab tuning, and accessibility preferences as JSON, or import a config file onto another browser.
-              </p>
+            <div className="space-y-6">
+              <h2 className="font-display text-lg font-bold">Account, Roles & Sync</h2>
 
-              <div className="flex flex-wrap gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    play('save');
-                    const blob = new Blob([exportSettingsJson()], { type: 'application/json' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = 'launchpad-settings.json';
-                    a.click();
-                    URL.revokeObjectURL(url);
-                    onToast('Exported launchpad-settings.json');
-                  }}
-                  className="aurora-cta-bg min-h-[42px] inline-flex items-center gap-2 rounded-xl px-4 text-xs font-semibold text-white"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Export Settings JSON</span>
-                </button>
+              {/* JSON Backup & Sync */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-[#94A3B8]">
+                  Settings Backup & Migration
+                </h3>
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      play('save');
+                      const blob = new Blob([exportSettingsJson()], { type: 'application/json' });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = 'launchpad-3-settings.json';
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      onToast('Exported launchpad-3-settings.json');
+                    }}
+                    className="aurora-cta-bg min-h-[42px] inline-flex items-center gap-2 rounded-xl px-4 text-xs font-semibold text-white shadow-sm"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Export Settings JSON</span>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => importInputRef.current?.click()}
-                  className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-slate-900/15 bg-white px-4 text-xs font-semibold dark:border-white/15 dark:bg-white/5"
-                >
-                  <Upload className="w-4 h-4" />
-                  <span>Import Settings JSON</span>
-                </button>
-                <input
-                  ref={importInputRef}
-                  type="file"
-                  accept="application/json"
-                  onChange={handleImportSettings}
-                  className="hidden"
-                />
+                  <button
+                    type="button"
+                    onClick={() => importInputRef.current?.click()}
+                    className="min-h-[42px] inline-flex items-center gap-2 rounded-xl border border-slate-900/15 bg-white px-4 text-xs font-semibold dark:border-white/15 dark:bg-white/5"
+                  >
+                    <Upload className="w-4 h-4" />
+                    <span>Import Settings JSON</span>
+                  </button>
+                  <input
+                    ref={importInputRef}
+                    type="file"
+                    accept="application/json"
+                    onChange={handleImportSettings}
+                    className="hidden"
+                  />
+                </div>
+              </div>
+
+              {/* Reset to Defaults */}
+              <div className="p-4 rounded-2xl border border-rose-500/20 bg-rose-500/5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-sm font-bold text-rose-600 dark:text-rose-400">Reset All Settings</h3>
+                    <p className="text-xs text-slate-500 dark:text-[#94A3B8]">
+                      Restores all theme, audio, animation, accessibility, and discovery settings to default values.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      play('tap');
+                      resetAllSettings();
+                      onToast('All settings restored to Launchpad 3.0 defaults');
+                    }}
+                    className="min-h-[38px] rounded-xl bg-rose-600 px-4 text-xs font-semibold text-white hover:bg-rose-700 transition"
+                  >
+                    Reset Defaults
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -1317,9 +1430,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="font-display text-lg font-bold">Launchpad 2.0 · Aurora Launch</h2>
+                  <h2 className="font-display text-lg font-bold">Launchpad 3.0</h2>
                   <p className="text-xs text-slate-900/65 dark:text-[#94A3B8]">
-                    Build 2.0.0 · Privacy-first opportunity intelligence engine
+                    Discover. Connect. Build. Launch.
                   </p>
                 </div>
                 <div className="flex gap-2">

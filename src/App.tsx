@@ -33,6 +33,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { AnimatedSplash } from './components/AnimatedSplash';
 import { AuroraBackdrop } from './components/AuroraBackdrop';
 import { BrandMark } from './components/BrandMark';
 import { ComboAndSparkleOverlay } from './components/ComboAndSparkleOverlay';
@@ -122,6 +123,9 @@ const LegalPage = lazy(() =>
 const NotFoundPage = lazy(() =>
   import('./components/HelpAndFeedbackPages').then((m) => ({ default: m.NotFoundPage }))
 );
+const AdminPortalPage = lazy(() =>
+  import('./components/AdminPortalPage').then((m) => ({ default: m.AdminPortalPage }))
+);
 
 function AppShell({
   state,
@@ -133,6 +137,7 @@ function AppShell({
   const { settings, resolvedTheme, toggleDaybreakWithReveal } = useSettings();
   const { play, toggleMute } = useSound();
 
+  const [splashActive, setSplashActive] = useState(() => !sessionStorage.getItem('lp3_splash_seen'));
   const [onboardingScreen, setOnboardingScreen] = useState<'welcome' | 'wizard' | 'app'>(() =>
     state.profile.onboardingComplete ? 'app' : 'welcome'
   );
@@ -829,6 +834,9 @@ function AppShell({
   // Global overlays active on every screen (Welcome, Onboarding, App)
   const globalVisuals = (
     <>
+      {splashActive && (
+        <AnimatedSplash forceShow={true} onComplete={() => setSplashActive(false)} />
+      )}
       <AuroraBackdrop />
       <RocketCursorTrail />
       <ComboAndSparkleOverlay />
@@ -1515,6 +1523,41 @@ function AppShell({
                 )}
 
                 {activePage === 'legal' && <LegalPage />}
+                {activePage === 'admin' && (
+                  <AdminPortalPage
+                    profile={state.profile}
+                    opportunities={allOpportunities}
+                    onUpdateOpportunityStatus={(id, status) => {
+                      if (status === 'rejected') {
+                        setState((prev) => ({
+                          ...prev,
+                          dismissedIds: [...prev.dismissedIds, id],
+                        }));
+                      }
+                    }}
+                    onVerifyOrganiser={() => {
+                      showToast('Organiser verification badge granted!');
+                    }}
+                    onBroadcastAnnouncement={(title, body) => {
+                      setState((prev) => ({
+                        ...prev,
+                        notifications: [
+                          {
+                            id: `notif-${Date.now()}`,
+                            type: 'match',
+                            title,
+                            body,
+                            timestampISO: new Date().toISOString(),
+                            read: false,
+                          },
+                          ...prev.notifications,
+                        ],
+                      }));
+                    }}
+                    onToast={(msg) => showToast(msg)}
+                    onExit={() => navigateTo('home')}
+                  />
+                )}
                 {activePage === 'not-found' && (
                   <NotFoundPage onBackHome={() => navigateTo('home')} />
                 )}
@@ -1523,8 +1566,42 @@ function AppShell({
           </Suspense>
         </main>
 
-        <footer className="mx-auto w-full max-w-6xl px-4 py-6 text-center text-xs text-slate-900/55 dark:text-[#94A3B8]/70">
-          Launchpad 2.0 · {t(state.language, 'tagline')} · {t(state.language, 'privacyPromise')}
+        <footer className="mx-auto w-full max-w-6xl px-4 py-8 border-t border-slate-200/80 dark:border-slate-800/80 mt-12 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-[#94A3B8]">
+          <BrandMark size={26} subtitle="Discover. Connect. Build. Launch." />
+          <div className="flex flex-wrap items-center justify-center gap-4 text-xs">
+            <button
+              type="button"
+              onClick={() => navigateTo('legal')}
+              className="hover:text-slate-900 dark:hover:text-white transition"
+            >
+              Privacy Charter
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('help')}
+              className="hover:text-slate-900 dark:hover:text-white transition"
+            >
+              Help Center
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                play('rocketLaunch');
+                setSplashActive(true);
+              }}
+              className="hover:text-[#38BDF8] transition inline-flex items-center gap-1"
+            >
+              <span>Replay Liftoff</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('admin')}
+              className="hover:text-cyan-400 font-semibold transition inline-flex items-center gap-1 text-cyan-600 dark:text-cyan-400"
+            >
+              <span>Admin Portal</span>
+            </button>
+            <span className="font-mono-tabular font-medium">Launchpad 3.0</span>
+          </div>
         </footer>
       </div>
 

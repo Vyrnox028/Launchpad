@@ -5,23 +5,29 @@ export type SoundName =
   | 'tap'
   | 'chipSelect'
   | 'chipDeselect'
+  | 'toggle'
   | 'toggleOn'
   | 'toggleOff'
   | 'hover'
+  | 'sparkle'
   | 'save'
   | 'swipe'
+  | 'whoosh'
   | 'warp'
   | 'slider'
   | 'tick'
   | 'matchComplete'
   | 'notification'
+  | 'success'
   | 'register'
+  | 'levelUp'
   | 'badge'
   | 'streak3'
   | 'streak7'
   | 'streak30'
   | 'error'
   | 'warning'
+  | 'rocketLaunch'
   | 'launch'
   | 'intro'
   | 'pullRefresh'
@@ -379,12 +385,15 @@ class SoundManager {
       (name === 'tap' ||
         name === 'chipSelect' ||
         name === 'chipDeselect' ||
+        name === 'toggle' ||
         name === 'toggleOn' ||
         name === 'toggleOff' ||
         name === 'hover' ||
         name === 'slider' ||
         name === 'keystroke' ||
         name === 'swipe' ||
+        name === 'whoosh' ||
+        name === 'warp' ||
         name === 'modalOpen' ||
         name === 'modalClose' ||
         name === 'cardOpen' ||
@@ -397,8 +406,11 @@ class SoundManager {
     }
 
     if (
-      (name === 'save' ||
+      (name === 'sparkle' ||
+        name === 'save' ||
+        name === 'success' ||
         name === 'register' ||
+        name === 'levelUp' ||
         name === 'badge' ||
         name === 'matchComplete' ||
         name === 'streak' ||
@@ -415,7 +427,7 @@ class SoundManager {
       return false;
     }
 
-    if (name === 'launch' && !this.settings.rocketLaunchSound) {
+    if ((name === 'rocketLaunch' || name === 'launch') && !this.settings.rocketLaunchSound) {
       return false;
     }
 
@@ -680,6 +692,13 @@ class SoundManager {
         break;
       }
 
+      case 'toggle': {
+        this.scheduleTone({ freq: 523.25, duration: 0.1, gain: 0.13, panX, addTransient: true });
+        this.scheduleTone({ freq: 783.99, delay: 0.05, duration: 0.14, gain: 0.14, panX, addSparkle: true });
+        this.triggerHaptic(12);
+        break;
+      }
+
       case 'toggleOn': {
         this.scheduleTone({ freq: 523.25, duration: 0.11, gain: 0.14, panX, addTransient: true });
         this.scheduleTone({ freq: 783.99, delay: 0.06, duration: 0.16, gain: 0.15, panX, addSparkle: true });
@@ -705,6 +724,7 @@ class SoundManager {
         break;
       }
 
+      case 'sparkle':
       case 'save': {
         [523.25, 659.25, 1046.5].forEach((freq, i) => {
           this.scheduleTone({
@@ -718,6 +738,18 @@ class SoundManager {
           });
         });
         this.triggerHaptic([10, 25, 12]);
+        break;
+      }
+
+      case 'whoosh': {
+        this.scheduleNoiseSweep({
+          startHz: 350,
+          endHz: 1800,
+          duration: 0.22,
+          gain: 0.09,
+          panX,
+        });
+        this.scheduleTone({ freq: 329.63, endFreq: 659.25, duration: 0.22, gain: 0.08, panX });
         break;
       }
 
@@ -797,6 +829,7 @@ class SoundManager {
         break;
       }
 
+      case 'success':
       case 'register': {
         [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
           this.scheduleTone({
@@ -815,6 +848,7 @@ class SoundManager {
         break;
       }
 
+      case 'levelUp':
       case 'badge': {
         // Triumphant 5-note fanfare + bass punch + crackle
         this.scheduleTone({ freq: 130.81, endFreq: 65.41, duration: 0.24, gain: 0.24, wave: 'sine' });
@@ -874,6 +908,7 @@ class SoundManager {
         break;
       }
 
+      case 'rocketLaunch':
       case 'launch': {
         // Countdown beeps (3, 2, 1) + engine rumble + huge whoosh + sparkle shower
         [523.25, 659.25, 783.99].forEach((f, i) => {

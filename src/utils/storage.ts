@@ -16,10 +16,12 @@ const LEGACY_STORAGE_KEY = 'launchpad_state_v1';
 
 export const DEFAULT_SETTINGS: AllSettings = {
   appearance: {
-    theme: 'aurora-night',
+    theme: 'midnight-aurora',
     accentColor: '#7C3AED',
+    intensity: 'refined',
     cardStyle: 'glass',
     roundness: 18,
+    cornerRoundness: 'default',
     fontChoice: 'Outfit',
     density: 'comfortable',
     showStars: true,
@@ -137,6 +139,10 @@ export const DEFAULT_PROFILE: UserProfile = {
   referralCode: 'LAUNCH-AURORA-26',
   redeemedPerks: [],
   priorityPassBalance: 0,
+  role: 'user',
+  rank: 'Cadet',
+  targetRole: 'Frontend Engineer',
+  availability: 'weekends',
 };
 
 export const INITIAL_NOTIFICATIONS: NotificationItem[] = [

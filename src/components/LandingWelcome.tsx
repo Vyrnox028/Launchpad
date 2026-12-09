@@ -60,9 +60,9 @@ const SHOWCASE_TABS = [
   },
   {
     id: 'copilot',
-    label: 'Launch Copilot',
+    label: 'NOVA AI',
     icon: <Sparkles className="w-4 h-4 text-[#FACC15]" />,
-    title: 'Plain-language event finder',
+    title: 'Autonomous Opportunity Navigator',
     desc: 'Ask for "beginner-friendly React sprints this weekend" and get curated verified picks in seconds.',
     metric: 'Instant Curated Picks',
   },
@@ -127,8 +127,8 @@ export const LandingWelcome: React.FC<LandingWelcomeProps> = ({
       title: language === 'hi' ? 'शहर और मैप एक्सप्लोर करें' : 'Explore your city',
       desc:
         language === 'hi'
-          ? 'फ़िल्टर, मैप व्यू या Launch Copilot का उपयोग करें।'
-          : 'Browse curated events on an interactive map or ask Copilot.',
+          ? 'फ़िल्टर, मैप व्यू या NOVA AI का उपयोग करें।'
+          : 'Browse curated events on an interactive map or ask NOVA.',
       icon: <Compass className="w-4 h-4 text-[#22D3EE]" />,
     },
     {

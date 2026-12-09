@@ -33,17 +33,47 @@ export type SavedCollectionId = 'all' | 'weekend' | 'skill-builders';
 export type PerkId = 'priority-pass' | 'fee-discount' | 'radar-boost' | 'skill-spotlight';
 
 export type ThemeId =
+  | 'midnight-aurora'
+  | 'obsidian-pro'
+  | 'arctic-light'
+  | 'cosmic'
+  | 'emerald-matrix'
+  | 'sunset-studio'
+  | 'cosmic-blaze'
+  | 'cyber-neon'
+  | 'royal-gold'
+  | 'ocean-abyss'
   | 'aurora-night'
   | 'solar-flare'
   | 'ocean-drift'
   | 'sakura-dusk'
   | 'neon-grid'
   | 'daybreak-light'
+  | 'system'
   | 'auto';
 
-export type ResolvedThemeId = Exclude<ThemeId, 'auto'>;
+export type ResolvedThemeId =
+  | 'midnight-aurora'
+  | 'obsidian-pro'
+  | 'arctic-light'
+  | 'cosmic'
+  | 'emerald-matrix'
+  | 'sunset-studio'
+  | 'cosmic-blaze'
+  | 'cyber-neon'
+  | 'royal-gold'
+  | 'ocean-abyss'
+  | 'aurora-night'
+  | 'solar-flare'
+  | 'ocean-drift'
+  | 'sakura-dusk'
+  | 'neon-grid'
+  | 'daybreak-light';
+
+export type ThemeIntensity = 'refined' | 'bold';
 
 export type CardStyle = 'glass' | 'solid' | 'outlined' | 'neumorphic';
+export type CornerRoundness = 'sharp' | 'default' | 'pill';
 export type FontChoice = 'Outfit' | 'Sora' | 'Inter' | 'Poppins' | 'Space Grotesk';
 export type DensityMode = 'comfortable' | 'compact';
 export type MotionLevel = 'full' | 'reduced' | 'off';
@@ -59,10 +89,27 @@ export type SoundPackId =
   | 'minimal'
   | 'silent';
 
+export type UserRole = 'user' | 'organiser' | 'admin';
+
+export type UserRank =
+  | 'Rookie'
+  | 'Apprentice'
+  | 'Cadet'
+  | 'Explorer'
+  | 'Pathfinder'
+  | 'Navigator'
+  | 'Pilot'
+  | 'Commander'
+  | 'Captain'
+  | 'Admiral'
+  | 'Legend'
+  | 'Cosmic Icon';
+
 export type ActivePage =
   | 'home'
   | 'explore'
   | 'calendar'
+  | 'teams'
   | 'my-events'
   | 'collections'
   | 'saved'
@@ -72,6 +119,7 @@ export type ActivePage =
   | 'inbox'
   | 'compare'
   | 'resources'
+  | 'admin'
   | 'help'
   | 'feedback'
   | 'legal'
@@ -122,8 +170,10 @@ export interface AccessibilitySettings {
 export interface AppearanceSettings {
   theme: ThemeId;
   accentColor: string;
+  intensity: ThemeIntensity;
   cardStyle: CardStyle;
   roundness: number; // 4 to 28 px
+  cornerRoundness?: CornerRoundness;
   fontChoice: FontChoice;
   density: DensityMode;
   showStars: boolean;
@@ -234,6 +284,11 @@ export interface UserProfile {
   lastCheckInDate?: string;
   redeemedPerks: PerkId[];
   priorityPassBalance: number;
+  role?: UserRole;
+  rank?: UserRank;
+  targetRole?: string;
+  availability?: 'full-time' | 'part-time' | 'weekends' | 'flexible';
+  teamId?: string;
 }
 
 export interface OrganiserInfo {
