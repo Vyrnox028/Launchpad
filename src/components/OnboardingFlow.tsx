@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -9,9 +9,11 @@ import {
   Plus,
   Rocket,
   Search,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { CITIES, EVENT_TYPES, INTEREST_CATEGORIES, SUGGESTED_SKILLS } from '../data/categories';
+import { useSound } from '../hooks/useSound';
 import { t } from '../i18n/translations';
 import {
   CostPreference,
@@ -37,8 +39,10 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   onComplete,
   onBackToWelcome,
 }) => {
+  const { play, combo } = useSound();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [launching, setLaunching] = useState(false);
+  const [countdownNum, setCountdownNum] = useState<number>(3);
 
   const [name, setName] = useState(initialProfile.name || 'Explorer');
   const [interests, setInterests] = useState<InterestCategory[]>(initialProfile.interests);
@@ -65,35 +69,65 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       : CITIES;
   }, [citySearch]);
 
-  const toggleInterest = (cat: InterestCategory) => {
-    setInterests((prev) =>
-      prev.includes(cat) ? prev.filter((item) => item !== cat) : [...prev, cat]
-    );
+  const toggleInterest = (cat: InterestCategory, ev?: React.MouseEvent) => {
+    const exists = interests.includes(cat);
+    if (exists) {
+      play('chipDeselect', { x: ev?.clientX, y: ev?.clientY });
+      setInterests((prev) => prev.filter((item) => item !== cat));
+    } else {
+      combo({ x: ev?.clientX, y: ev?.clientY });
+      setInterests((prev) => [...prev, cat]);
+    }
   };
 
-  const toggleSkill = (skill: string) => {
-    setSkills((prev) =>
-      prev.includes(skill) ? prev.filter((s) => s !== skill) : [...prev, skill]
-    );
+  const toggleSkill = (skill: string, ev?: React.MouseEvent) => {
+    const exists = skills.includes(skill);
+    if (exists) {
+      play('chipDeselect', { x: ev?.clientX, y: ev?.clientY });
+      setSkills((prev) => prev.filter((s) => s !== skill));
+    } else {
+      combo({ x: ev?.clientX, y: ev?.clientY });
+      setSkills((prev) => [...prev, skill]);
+    }
   };
 
   const handleAddCustomSkill = () => {
     const trimmed = skillQuery.trim();
     if (!trimmed) return;
     if (!skills.some((s) => s.toLowerCase() === trimmed.toLowerCase())) {
+      combo();
       setSkills((prev) => [...prev, trimmed]);
     }
     setSkillQuery('');
   };
 
-  const toggleEventType = (type: EventType) => {
-    setEventTypes((prev) =>
-      prev.includes(type) ? prev.filter((item) => item !== type) : [...prev, type]
-    );
+  const toggleEventType = (type: EventType, ev?: React.MouseEvent) => {
+    const exists = eventTypes.includes(type);
+    if (exists) {
+      play('chipDeselect', { x: ev?.clientX, y: ev?.clientY });
+      setEventTypes((prev) => prev.filter((item) => item !== type));
+    } else {
+      combo({ x: ev?.clientX, y: ev?.clientY });
+      setEventTypes((prev) => [...prev, type]);
+    }
   };
+
+  useEffect(() => {
+    if (!launching) return;
+    setCountdownNum(3);
+    const t1 = window.setTimeout(() => setCountdownNum(2), 480);
+    const t2 = window.setTimeout(() => setCountdownNum(1), 960);
+    const t3 = window.setTimeout(() => setCountdownNum(0), 1440);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
+  }, [launching]);
 
   const handleFinish = () => {
     setLaunching(true);
+    play('launch');
     const updated: UserProfile = {
       ...initialProfile,
       name: name.trim() || 'Explorer',
@@ -111,7 +145,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     };
     window.setTimeout(() => {
       onComplete(updated);
-    }, 1150);
+    }, 2200);
   };
 
   return (
@@ -119,7 +153,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-4">
         <button
           type="button"
-          onClick={step === 1 ? onBackToWelcome : () => setStep((s) => (s - 1) as 1 | 2)}
+          onClick={() => {
+            play('tap');
+            if (step === 1) onBackToWelcome();
+            else setStep((s) => (s - 1) as 1 | 2);
+          }}
           className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-slate-900/75 hover:bg-slate-900/5 dark:text-[#94A3B8] dark:hover:bg-white/10"
         >
           <ArrowLeft className="w-4 h-4" />
@@ -145,32 +183,64 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         </div>
       </div>
 
-      {/* Main Wizard Card */}
-      <div className="mx-auto mt-6 flex w-full max-w-3xl flex-1 flex-col justify-between">
-        {launching ? (
+      {/* Full-Screen Rocket Launch Overlay */}
+      <AnimatePresence>
+        {launching && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.92 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="glass-surface my-auto flex flex-col items-center justify-center rounded-3xl border border-slate-200/90 bg-white/85 p-10 text-center shadow-xl backdrop-blur-xl dark:border-slate-700/80 dark:bg-slate-900/70"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#070B1A]/95 p-6 text-center text-white backdrop-blur-xl"
           >
             <motion.div
-              initial={{ y: 30, scale: 0.8 }}
-              animate={{ y: -24, scale: 1.15 }}
-              transition={{ duration: 0.85, ease: [0.16, 1, 0.3, 1] }}
-              className="aurora-cta-bg flex h-20 w-20 items-center justify-center rounded-3xl text-white shadow-xl shadow-[#EC4899]/30"
+              key={countdownNum}
+              initial={{ scale: 0.6, opacity: 0 }}
+              animate={{ scale: 1.1, opacity: 1 }}
+              className="font-display font-mono-tabular text-6xl sm:text-7xl font-bold aurora-gradient-text"
             >
-              <Rocket className="w-10 h-10" />
+              {countdownNum > 0 ? countdownNum : 'LIFTOFF!'}
             </motion.div>
-            <h2 className="mt-4 font-display text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-              {language === 'hi' ? 'लॉन्चपैड तैयार हो रहा है...' : 'Calibrating your launch radar...'}
+
+            <motion.div
+              initial={{ y: 40, scale: 0.9 }}
+              animate={
+                countdownNum === 0
+                  ? { y: -220, scale: 1.35, opacity: 0.2 }
+                  : { y: [0, -6, 0], scale: 1.05 }
+              }
+              transition={
+                countdownNum === 0
+                  ? { duration: 0.75, ease: [0.22, 1, 0.36, 1] }
+                  : { duration: 0.45, repeat: Infinity }
+              }
+              className="mt-8 relative flex h-24 w-24 items-center justify-center rounded-3xl aurora-cta-bg shadow-2xl shadow-[#EC4899]/40"
+            >
+              <Rocket className="w-12 h-12 text-white" />
+              <motion.div
+                animate={{ scaleY: [0.8, 1.4, 0.9], opacity: [0.7, 1, 0.7] }}
+                transition={{ duration: 0.25, repeat: Infinity }}
+                className="absolute -bottom-6 h-8 w-6 rounded-full bg-gradient-to-b from-amber-300 via-orange-500 to-transparent blur-[2px]"
+              />
+            </motion.div>
+
+            <h2 className="mt-10 font-display text-2xl font-bold">
+              {language === 'hi' ? 'लॉन्चपैड तैयार हो रहा है...' : 'Calibrating your Aurora Launchpad...'}
             </h2>
-            <p className="mt-2 text-sm text-slate-900/70 dark:text-[#94A3B8]">
-              {language === 'hi'
-                ? `${city} में आपके लिए सर्वश्रेष्ठ अवसर खोजे जा रहे हैं।`
-                : `Matching verified opportunities in ${city} with zero data exposure.`}
+            <p className="mt-2 inline-flex items-center gap-1.5 text-sm text-indigo-200">
+              <Sparkles className="w-4 h-4 text-[#2DD4BF]" />
+              <span>
+                {language === 'hi'
+                  ? `${city} में आपके लिए सर्वश्रेष्ठ अवसर खोजे जा रहे हैं।`
+                  : `Matching verified opportunities in ${city} with zero data leakage.`}
+              </span>
             </p>
           </motion.div>
-        ) : (
+        )}
+      </AnimatePresence>
+
+      {/* Main Wizard Card */}
+      <div className="mx-auto mt-6 flex w-full max-w-3xl flex-1 flex-col justify-between">
+        {!launching && (
           <AnimatePresence mode="wait">
             <motion.div
               key={step}

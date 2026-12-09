@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowUpRight, Loader2, RotateCcw, Send, Sparkles, X } from 'lucide-react';
+import { useSound } from '../hooks/useSound';
 import { LanguageCode, OpportunityMatch, UserProfile } from '../types/launchpad';
 
 interface CopilotMessage {
@@ -49,6 +50,7 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
   language,
   onSelectOpportunity,
 }) => {
+  const { play } = useSound();
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<CopilotMessage[]>(() => [
@@ -100,6 +102,7 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
       .map((m) => ({ role: m.role, text: m.text }));
 
     if (!isRetry) {
+      play('messageSend');
       const userMsg: CopilotMessage = {
         id: `u-${Date.now()}`,
         role: 'user',
@@ -108,6 +111,7 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
       setMessages((prev) => [...prev, userMsg]);
       setInput('');
     } else {
+      play('tap');
       // Remove previous error bubble before retrying
       setMessages((prev) => prev.filter((m) => !m.isError));
     }
@@ -172,6 +176,7 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
         .map((id) => allMatches.find((m) => m.opportunity.id === id))
         .filter((m): m is OpportunityMatch => Boolean(m));
 
+      play('notification');
       setMessages((prev) => [
         ...prev,
         {
@@ -283,6 +288,7 @@ export const CopilotDrawer: React.FC<CopilotDrawerProps> = ({
                       key={m.opportunity.id}
                       type="button"
                       onClick={() => {
+                        play('cardOpen');
                         onClose();
                         onSelectOpportunity(m.opportunity.id);
                       }}

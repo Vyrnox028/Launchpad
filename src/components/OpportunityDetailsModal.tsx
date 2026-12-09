@@ -8,23 +8,29 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   ExternalLink,
   Flag,
   GitCompare,
   Lock,
   MapPin,
+  MessageSquare,
+  Send,
   Share2,
   ShieldCheck,
   Sparkles,
   Star,
+  Ticket,
   Users,
   X,
 } from 'lucide-react';
-import { CATEGORY_MAP } from '../data/categories';
+import { useSettings } from '../context/SettingsContext';
+import { useSound } from '../hooks/useSound';
 import { t } from '../i18n/translations';
 import {
   LanguageCode,
+  Opportunity,
   OpportunityMatch,
   RegistrationRecord,
   UserProfile,
@@ -34,8 +40,11 @@ import {
   getGoogleCalendarUrl,
   shareOpportunity,
 } from '../utils/calendar';
+import { CategoryCoverIllustration, getOpportunityCoverGradient } from '../utils/coverArtwork';
 import { formatDeadlineCountdown } from '../utils/matching';
+import { enrichOpportunity } from '../utils/opportunityEnrichment';
 import { MatchRing } from './MatchRing';
+import { QrCodeSvg } from './QrCodeSvg';
 
 interface OpportunityDetailsModalProps {
   match: OpportunityMatch;
@@ -45,6 +54,7 @@ interface OpportunityDetailsModalProps {
   isRegistered: boolean;
   isCompared: boolean;
   isReported: boolean;
+  registrationRecord?: RegistrationRecord;
   language: LanguageCode;
   reducedMotion: boolean;
   onClose: () => void;
@@ -53,9 +63,12 @@ interface OpportunityDetailsModalProps {
   onToggleCompare: (id: string) => void;
   onRegister: (record: RegistrationRecord, spentPointsForPriority: number) => void;
   onReportListing: (id: string, reason: string) => void;
+  onAskOrganiser?: (opp: Opportunity, question: string) => void;
   onShareSuccess?: () => void;
   onToast: (msg: string) => void;
 }
+
+const GOING_AVATARS = ['AR', 'PK', 'DN', 'ZM', 'KR'];
 
 export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = ({
   match,
@@ -65,6 +78,7 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
   isRegistered,
   isCompared,
   isReported,
+  registrationRecord,
   language,
   reducedMotion,
   onClose,
@@ -73,11 +87,14 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
   onToggleCompare,
   onRegister,
   onReportListing,
+  onAskOrganiser,
   onShareSuccess,
   onToast,
 }) => {
-  const { opportunity, score, breakdown, matchedSkills, missingSkills, distanceKm } = match;
-  const catMeta = CATEGORY_MAP[opportunity.category];
+  const { settings, formatDistance } = useSettings();
+  const { play } = useSound();
+  const opportunity = enrichOpportunity(match.opportunity);
+  const { score, breakdown, matchedSkills, missingSkills, distanceKm } = match;
   const countdown = formatDeadlineCountdown(opportunity.deadlineISO);
 
   const [showRegisterFlow, setShowRegisterFlow] = useState(false);
@@ -85,8 +102,11 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
   const [showVerifiedInfo, setShowVerifiedInfo] = useState(false);
   const [showReportForm, setShowReportForm] = useState(false);
   const [reportReason, setReportReason] = useState('Misleading details');
+  const [galleryIdx, setGalleryIdx] = useState(0);
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [questionInput, setQuestionInput] = useState('');
+  const [questionSent, setQuestionSent] = useState(false);
 
-  // Privacy-by-Design consent fields initialized from profile privacy toggles
   const [shareEmail, setShareEmail] = useState(!profile.privacy.hideEmail);
   const [sharePhone, setSharePhone] = useState(!profile.privacy.hidePhone);
   const [shareSkills, setShareSkills] = useState(true);
@@ -95,6 +115,10 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
 
   const hasDiscountPerk = !opportunity.isFree && profile.redeemedPerks.includes('fee-discount');
   const canUsePriority = profile.priorityPassBalance > 0 || profile.points >= 50;
+  const coverGradient = getOpportunityCoverGradient(opportunity.id, opportunity.category);
+
+  const ticketCode =
+    registrationRecord?.ticketCode || `LP-${opportunity.id.slice(-4).toUpperCase()}-${profile.referralCode.slice(-4)}`;
 
   const similar = useMemo(() => {
     return allMatches
@@ -111,10 +135,12 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
     const spentPoints = usePriorityBoost && profile.priorityPassBalance === 0 ? 50 : 0;
     const record: RegistrationRecord = {
       id: `reg-${Date.now()}`,
+      ticketCode: `LP-${Math.random().toString(36).slice(2, 6).toUpperCase()}-${Date.now().toString().slice(-3)}`,
       opportunityId: opportunity.id,
       opportunityTitle: opportunity.title,
       organiserId: opportunity.organiser.id,
       registeredAtISO: new Date().toISOString(),
+      status: 'upcoming',
       sharedFields: {
         name: profile.name,
         email: shareEmail ? profile.email : null,
@@ -127,13 +153,14 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
       discountApplied: hasDiscountPerk,
     };
 
+    play('register');
     onRegister(record, spentPoints);
     setRegistrationComplete(true);
 
-    if (!reducedMotion) {
+    if (!reducedMotion && settings.animations.confetti) {
       confetti({
-        particleCount: 80,
-        spread: 70,
+        particleCount: 85,
+        spread: 72,
         origin: { y: 0.65 },
         colors: ['#7C3AED', '#EC4899', '#2DD4BF', '#FACC15'],
       });
@@ -141,6 +168,7 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
   };
 
   const handleShare = async () => {
+    play('tap');
     const result = await shareOpportunity(opportunity);
     onShareSuccess?.();
     onToast(
@@ -150,12 +178,29 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
     );
   };
 
+  const handleAsk = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!questionInput.trim()) return;
+    play('messageSend');
+    onAskOrganiser?.(opportunity, questionInput.trim());
+    setQuestionInput('');
+    setQuestionSent(true);
+    onToast(`Question sent to ${opportunity.organiser.name}! Check Inbox for reply.`);
+  };
+
   const eventDateFormatted = new Date(opportunity.dateISO).toLocaleString(
     language === 'hi' ? 'hi-IN' : 'en-IN',
     { dateStyle: 'full', timeStyle: 'short' }
   );
 
   const spotsLeft = Math.max(0, opportunity.totalSpots - opportunity.registeredCount);
+  const mapsDirectionsUrl = `https://www.openstreetmap.org/?mlat=${opportunity.lat}&mlon=${opportunity.lng}#map=15/${opportunity.lat}/${opportunity.lng}`;
+
+  const gallerySlides = [
+    { label: 'Main Venue & Theme Banner', subtitle: `${opportunity.venue} · ${opportunity.city}` },
+    { label: 'Hands-On Workspace & Mentorship', subtitle: `${opportunity.durationHours}h interactive format` },
+    { label: 'Demo Showcase & Community Circle', subtitle: `${opportunity.registeredCount}+ peers attending` },
+  ];
 
   return (
     <div
@@ -173,14 +218,13 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
       >
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto">
-          {/* Parallax-style Hero Cover */}
+          {/* Interactive Hero Gallery Cover */}
           <div
-            className="relative p-6 sm:p-8 text-white"
-            style={{
-              background: `linear-gradient(135deg, ${catMeta.gradientFrom} 0%, ${catMeta.gradientTo} 100%)`,
-            }}
+            className="relative p-6 sm:p-8 text-white overflow-hidden"
+            style={{ background: coverGradient }}
           >
-            <div className="absolute inset-0 bg-gradient-to-t from-[#070B14]/85 via-[#070B14]/30 to-transparent" />
+            <CategoryCoverIllustration category={opportunity.category} seedId={`${opportunity.id}-${galleryIdx}`} />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#070B14]/90 via-[#070B14]/35 to-black/15" />
 
             <div className="relative z-10 flex items-center justify-between gap-3">
               <span className="text-xs font-semibold text-white/90">
@@ -188,7 +232,10 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
               </span>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={() => {
+                  play('tap');
+                  onClose();
+                }}
                 className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-md hover:bg-black/50"
                 aria-label="Close details"
               >
@@ -226,55 +273,104 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
                 </div>
               </div>
             </div>
+
+            {/* Gallery Slide Switcher */}
+            <div className="relative z-10 mt-5 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/30 px-3 py-2 text-[11px] backdrop-blur-md">
+              <span>{gallerySlides[galleryIdx].label} — {gallerySlides[galleryIdx].subtitle}</span>
+              <div className="flex items-center gap-1.5">
+                {gallerySlides.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      play('tick');
+                      setGalleryIdx(idx);
+                    }}
+                    className={`h-2 rounded-full transition-all ${
+                      idx === galleryIdx ? 'w-5 bg-[#2DD4BF]' : 'w-2 bg-white/40'
+                    }`}
+                    aria-label={`View gallery slide ${idx + 1}`}
+                  />
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Main Details */}
           <div className="space-y-6 p-5 sm:p-7">
-            {/* Quick Action Strip */}
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => onToggleSave(opportunity.id)}
-                className={`min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition ${
-                  isSaved
-                    ? 'border-[#FACC15] bg-[#FACC15]/15 text-[#CA8A04] dark:text-[#FACC15]'
-                    : 'border-slate-900/15 bg-white text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]'
-                }`}
-              >
-                <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />
-                <span>{isSaved ? t(language, 'saved') : t(language, 'save')}</span>
-              </button>
+            {/* Quick Action Strip + "Going" Avatar Stack */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    play(isSaved ? 'chipDeselect' : 'save');
+                    onToggleSave(opportunity.id);
+                  }}
+                  className={`min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition ${
+                    isSaved
+                      ? 'border-[#FACC15] bg-[#FACC15]/15 text-[#CA8A04] dark:text-[#FACC15]'
+                      : 'border-slate-900/15 bg-white text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]'
+                  }`}
+                >
+                  <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />
+                  <span>{isSaved ? t(language, 'saved') : t(language, 'save')}</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => onToggleCompare(opportunity.id)}
-                className={`min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition ${
-                  isCompared
-                    ? 'border-[#22D3EE] bg-[#22D3EE]/15 text-[#0891B2] dark:text-[#22D3EE]'
-                    : 'border-slate-900/15 bg-white text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]'
-                }`}
-              >
-                <GitCompare className="w-4 h-4" />
-                <span>{isCompared ? 'In Compare' : t(language, 'compare')}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    play('tap');
+                    onToggleCompare(opportunity.id);
+                  }}
+                  className={`min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition ${
+                    isCompared
+                      ? 'border-[#22D3EE] bg-[#22D3EE]/15 text-[#0891B2] dark:text-[#22D3EE]'
+                      : 'border-slate-900/15 bg-white text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]'
+                  }`}
+                >
+                  <GitCompare className="w-4 h-4" />
+                  <span>{isCompared ? 'In Compare' : t(language, 'compare')}</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={handleShare}
-                className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-slate-900/15 bg-white px-3.5 text-xs font-semibold text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]"
-              >
-                <Share2 className="w-4 h-4" />
-                <span>{t(language, 'share')}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={handleShare}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-slate-900/15 bg-white px-3.5 text-xs font-semibold text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>{t(language, 'share')}</span>
+                </button>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setShowReportForm((v) => !v)}
-                className="ml-auto min-h-[42px] inline-flex items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-slate-900/60 hover:text-rose-500 dark:text-[#94A3B8]"
-              >
-                <Flag className="w-3.5 h-3.5" />
-                <span>{isReported ? 'Reported' : 'Report'}</span>
-              </button>
+              {/* Going Avatar Stack */}
+              <div className="flex items-center gap-2 text-xs text-slate-900/70 dark:text-[#94A3B8]">
+                <div className="flex -space-x-2">
+                  {GOING_AVATARS.map((init, i) => (
+                    <span
+                      key={init}
+                      className="flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#F8FAFC] dark:border-[#070B14] text-[10px] font-bold text-white"
+                      style={{
+                        background:
+                          i % 2 === 0
+                            ? 'linear-gradient(135deg,#7C3AED,#EC4899)'
+                            : 'linear-gradient(135deg,#0EA5E9,#2DD4BF)',
+                      }}
+                    >
+                      {init}
+                    </span>
+                  ))}
+                </div>
+                <span>+{Math.max(5, opportunity.registeredCount - 5)} going</span>
+                <button
+                  type="button"
+                  onClick={() => setShowReportForm((v) => !v)}
+                  className="ml-2 inline-flex items-center gap-1 text-slate-900/55 hover:text-rose-500 dark:text-[#94A3B8]"
+                >
+                  <Flag className="w-3.5 h-3.5" />
+                  <span>{isReported ? 'Reported' : 'Report'}</span>
+                </button>
+              </div>
             </div>
 
             {showReportForm && !isReported && (
@@ -302,6 +398,7 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
                 <button
                   type="button"
                   onClick={() => {
+                    play('warning');
                     onReportListing(opportunity.id, reportReason);
                     setShowReportForm(false);
                   }}
@@ -312,12 +409,12 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
               </div>
             )}
 
-            {/* Schedule & Location */}
+            {/* Schedule & Location + Map Directions */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="glass-surface rounded-2xl border border-slate-200/90 bg-white/80 p-4 dark:border-slate-800/90 dark:bg-slate-900/60">
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-900/60 dark:text-[#94A3B8]">
                   <Calendar className="w-4 h-4 text-[#EC4899]" />
-                  <span>Date & Time</span>
+                  <span>Date & Duration ({opportunity.durationHours}h)</span>
                 </div>
                 <p className="mt-1.5 text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
                   {eventDateFormatted}
@@ -325,13 +422,26 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
               </div>
 
               <div className="glass-surface rounded-2xl border border-slate-200/90 bg-white/80 p-4 dark:border-slate-800/90 dark:bg-slate-900/60">
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-900/60 dark:text-[#94A3B8]">
-                  <MapPin className="w-4 h-4 text-[#2DD4BF]" />
-                  <span>Location ({opportunity.mode})</span>
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-900/60 dark:text-[#94A3B8]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin className="w-4 h-4 text-[#2DD4BF]" />
+                    <span>Location ({opportunity.mode})</span>
+                  </span>
+                  <a
+                    href={mapsDirectionsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[#0284C7] dark:text-[#38BDF8] hover:underline"
+                  >
+                    <span>Directions</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
                 </div>
                 <p className="mt-1.5 text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
                   {opportunity.venue}, {opportunity.city}
-                  {distanceKm !== null && opportunity.mode === 'in-person' ? ` · ${distanceKm} km away` : ''}
+                  {distanceKm !== null && opportunity.mode === 'in-person'
+                    ? ` · ${formatDistance(distanceKm)} away`
+                    : ''}
                 </p>
               </div>
             </div>
@@ -356,6 +466,79 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
                     </li>
                   ))}
                 </ul>
+              )}
+            </div>
+
+            {/* Agenda Timeline */}
+            {opportunity.agenda && (
+              <div className="glass-surface rounded-2xl border border-slate-200/90 bg-white/80 p-4 sm:p-5 dark:border-slate-800/90 dark:bg-slate-900/60 space-y-3">
+                <h2 className="font-display text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                  Event Agenda & Timeline
+                </h2>
+                <div className="space-y-3 border-l-2 border-[#2DD4BF]/40 pl-4">
+                  {opportunity.agenda.map((item) => (
+                    <div key={item.time} className="relative">
+                      <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full bg-[#2DD4BF]" />
+                      <div className="font-mono-tabular text-[11px] font-bold text-[#0D9488] dark:text-[#2DD4BF]">
+                        {item.time}
+                      </div>
+                      <div className="text-xs font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                        {item.title}
+                      </div>
+                      <p className="text-xs text-slate-900/70 dark:text-[#94A3B8]">{item.detail}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Speakers / Mentors + Reviews */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {opportunity.speakers && (
+                <div className="glass-surface rounded-2xl border border-slate-200/90 bg-white/80 p-4 dark:border-slate-800/90 dark:bg-slate-900/60 space-y-3">
+                  <h2 className="font-display text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                    Mentors & Hosts
+                  </h2>
+                  <div className="space-y-2.5">
+                    {opportunity.speakers.map((sp) => (
+                      <div key={sp.name} className="flex items-center gap-3">
+                        <div className="aurora-cta-bg flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold text-white">
+                          {sp.initials}
+                        </div>
+                        <div className="min-w-0 text-xs">
+                          <div className="font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                            {sp.name}
+                          </div>
+                          <div className="text-slate-900/65 dark:text-[#94A3B8] truncate">
+                            {sp.role} · {sp.org}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {opportunity.reviews && (
+                <div className="glass-surface rounded-2xl border border-slate-200/90 bg-white/80 p-4 dark:border-slate-800/90 dark:bg-slate-900/60 space-y-3">
+                  <h2 className="font-display text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                    Past Attendee Reviews
+                  </h2>
+                  <div className="space-y-2.5">
+                    {opportunity.reviews.map((rev) => (
+                      <div key={rev.id} className="rounded-xl bg-slate-900/[0.03] p-2.5 text-xs dark:bg-white/[0.04]">
+                        <div className="flex items-center justify-between font-semibold">
+                          <span>{rev.author}</span>
+                          <span className="inline-flex items-center gap-0.5 text-[#FACC15]">
+                            <Star className="w-3 h-3 fill-current" />
+                            {rev.rating.toFixed(1)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-slate-900/75 dark:text-[#94A3B8]">{rev.comment}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
 
@@ -407,8 +590,8 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
               )}
             </div>
 
-            {/* Organiser Card */}
-            <div className="glass-surface rounded-2xl border border-slate-200/90 bg-white/80 p-4 sm:p-5 dark:border-slate-800/90 dark:bg-slate-900/60">
+            {/* Organiser Card + Ask Question Box */}
+            <div className="glass-surface rounded-2xl border border-slate-200/90 bg-white/80 p-4 sm:p-5 dark:border-slate-800/90 dark:bg-slate-900/60 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
@@ -418,7 +601,10 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
                     {opportunity.organiser.verified ? (
                       <button
                         type="button"
-                        onClick={() => setShowVerifiedInfo((v) => !v)}
+                        onClick={() => {
+                          play('tap');
+                          setShowVerifiedInfo((v) => !v);
+                        }}
                         className="inline-flex items-center gap-1 text-xs font-semibold text-[#0D9488] dark:text-[#2DD4BF] hover:underline"
                       >
                         <BadgeCheck className="w-4 h-4" />
@@ -446,7 +632,7 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
               </div>
 
               {showVerifiedInfo && (
-                <div className="mt-3 rounded-xl bg-[#2DD4BF]/10 p-3 text-xs text-slate-900/85 dark:text-slate-200">
+                <div className="rounded-xl bg-[#2DD4BF]/10 p-3 text-xs text-slate-900/85 dark:text-slate-200">
                   <div className="flex items-center gap-1.5 font-semibold text-[#0D9488] dark:text-[#2DD4BF]">
                     <ShieldCheck className="w-4 h-4" />
                     <span>How organisers get verified</span>
@@ -456,11 +642,79 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
                   </p>
                 </div>
               )}
+
+              {/* Ask the Organiser */}
+              {onAskOrganiser && (
+                <form onSubmit={handleAsk} className="border-t border-slate-200/80 pt-3 dark:border-white/10 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <MessageSquare className="w-3.5 h-3.5 text-[#22D3EE]" />
+                      Ask {opportunity.organiser.name}
+                    </span>
+                    <span className="text-[11px] font-normal text-slate-900/60 dark:text-[#94A3B8]">
+                      {opportunity.organiser.responseTime}
+                    </span>
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={questionInput}
+                      onChange={(e) => setQuestionInput(e.target.value)}
+                      placeholder="Ask about prerequisites, gear, or accessibility..."
+                      className="min-h-[40px] flex-1 rounded-xl border border-slate-900/15 bg-white px-3 text-xs text-[#0F172A] dark:border-white/15 dark:bg-white/5 dark:text-[#F8FAFC]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!questionInput.trim()}
+                      className="aurora-cta-bg min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold text-white disabled:opacity-45"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Ask</span>
+                    </button>
+                  </div>
+                  {questionSent && (
+                    <div className="text-[11px] font-semibold text-[#0D9488] dark:text-[#2DD4BF]">
+                      Message delivered privately via Launchpad Inbox.
+                    </div>
+                  )}
+                </form>
+              )}
             </div>
+
+            {/* FAQ Accordion */}
+            {opportunity.faqs && (
+              <div className="glass-surface rounded-2xl border border-slate-200/90 bg-white/80 p-4 sm:p-5 dark:border-slate-800/90 dark:bg-slate-900/60 space-y-2">
+                <h2 className="font-display text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                  Event FAQs
+                </h2>
+                {opportunity.faqs.map((faq, idx) => (
+                  <div key={faq.q} className="border-t border-slate-200/70 pt-2 dark:border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        play('tap');
+                        setOpenFaq(openFaq === idx ? null : idx);
+                      }}
+                      className="flex w-full items-center justify-between gap-2 text-left text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]"
+                    >
+                      <span>{faq.q}</span>
+                      <ChevronDown
+                        className={`w-4 h-4 shrink-0 transition-transform ${
+                          openFaq === idx ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {openFaq === idx && (
+                      <p className="mt-1.5 text-xs text-slate-900/70 dark:text-[#94A3B8]">{faq.a}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Privacy-by-Design Registration Flow */}
             {showRegisterFlow && !registrationComplete && (
-              <div className="rounded-2xl border border-[#7C3AED]/35 bg-[#0284C7] dark:bg-[#0EA5E9]/5 p-5 space-y-4">
+              <div className="rounded-2xl border border-[#7C3AED]/35 bg-[#0EA5E9]/8 p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
                     Confirm Registration
@@ -471,7 +725,6 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
                   </span>
                 </div>
 
-                {/* What the organiser will see */}
                 <div className="rounded-xl border border-slate-200/90 bg-white/90 p-3.5 text-xs dark:border-slate-800/90 dark:bg-[#070B14]/80 space-y-2">
                   <div className="font-semibold text-slate-900/75 dark:text-[#94A3B8]">
                     What {opportunity.organiser.name} will see:
@@ -499,7 +752,10 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
                     <input
                       type="checkbox"
                       checked={shareEmail}
-                      onChange={(e) => setShareEmail(e.target.checked)}
+                      onChange={(e) => {
+                        play(e.target.checked ? 'toggleOn' : 'toggleOff');
+                        setShareEmail(e.target.checked);
+                      }}
                       className="h-4 w-4 accent-[#0EA5E9]"
                     />
                     <span>Share email for event updates</span>
@@ -508,7 +764,10 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
                     <input
                       type="checkbox"
                       checked={sharePhone}
-                      onChange={(e) => setSharePhone(e.target.checked)}
+                      onChange={(e) => {
+                        play(e.target.checked ? 'toggleOn' : 'toggleOff');
+                        setSharePhone(e.target.checked);
+                      }}
                       className="h-4 w-4 accent-[#0EA5E9]"
                     />
                     <span>Share phone for day-of coordination</span>
@@ -517,14 +776,16 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
                     <input
                       type="checkbox"
                       checked={shareSkills}
-                      onChange={(e) => setShareSkills(e.target.checked)}
+                      onChange={(e) => {
+                        play(e.target.checked ? 'toggleOn' : 'toggleOff');
+                        setShareSkills(e.target.checked);
+                      }}
                       className="h-4 w-4 accent-[#0EA5E9]"
                     />
                     <span>Share matched skills</span>
                   </label>
                 </div>
 
-                {/* Launch Points Perks Toggle on Registration */}
                 <div className="rounded-xl border border-[#FACC15]/35 bg-[#FACC15]/10 p-3.5 text-xs space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
@@ -584,34 +845,50 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
               </div>
             )}
 
-            {/* Celebratory Confirmation + Add to Calendar */}
+            {/* Celebratory Confirmation + QR Ticket + Calendar */}
             {(registrationComplete || isRegistered) && (
-              <div className="rounded-2xl border border-[#2DD4BF]/40 bg-[#2DD4BF]/10 p-5 space-y-3">
-                <div className="flex items-center gap-2 text-base font-bold text-[#0D9488] dark:text-[#2DD4BF]">
-                  <CheckCircle2 className="w-5 h-5" />
-                  <span>You’re registered! (+40 Launch Points)</span>
-                </div>
-                <p className="text-xs text-slate-900/80 dark:text-slate-200">
-                  Your spot is confirmed. Add this event to your calendar so you don’t miss liftoff.
-                </p>
-                <div className="flex flex-wrap gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => downloadOpportunityICS(opportunity)}
-                    className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-4 text-xs font-semibold text-white"
-                  >
-                    <Calendar className="w-4 h-4" />
-                    <span>Download .ics Calendar</span>
-                  </button>
-                  <a
-                    href={getGoogleCalendarUrl(opportunity)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-[#0D9488]/40 bg-white/80 px-4 text-xs font-semibold text-[#0D9488] dark:bg-white/10 dark:text-[#2DD4BF]"
-                  >
-                    <span>Google Calendar</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+              <div className="rounded-2xl border border-[#2DD4BF]/40 bg-[#2DD4BF]/10 p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2 text-base font-bold text-[#0D9488] dark:text-[#2DD4BF]">
+                      <CheckCircle2 className="w-5 h-5" />
+                      <span>You’re registered! (+40 Launch Points)</span>
+                    </div>
+                    <p className="text-xs text-slate-900/80 dark:text-slate-200">
+                      Privacy-protected QR Check-in Pass · Code:{' '}
+                      <span className="font-mono-tabular font-bold">{ticketCode}</span>
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          play('save');
+                          downloadOpportunityICS(opportunity);
+                        }}
+                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 text-xs font-semibold text-white"
+                      >
+                        <Calendar className="w-4 h-4" />
+                        <span>Download .ics</span>
+                      </button>
+                      <a
+                        href={getGoogleCalendarUrl(opportunity)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-[#0D9488]/40 bg-white/80 px-3.5 text-xs font-semibold text-[#0D9488] dark:bg-white/10 dark:text-[#2DD4BF]"
+                      >
+                        <span>Google Calendar</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col items-center rounded-2xl border border-slate-200/80 bg-white p-3 dark:border-white/15 shrink-0 self-start sm:self-center">
+                    <QrCodeSvg value={`LAUNCHPAD:${ticketCode}:${opportunity.id}`} size={86} />
+                    <span className="mt-1.5 inline-flex items-center gap-1 font-mono-tabular text-[10px] font-bold text-slate-900">
+                      <Ticket className="w-3 h-3" />
+                      {ticketCode}
+                    </span>
+                  </div>
                 </div>
               </div>
             )}
@@ -628,6 +905,7 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
                       key={sim.opportunity.id}
                       type="button"
                       onClick={() => {
+                        play('cardOpen');
                         setShowRegisterFlow(false);
                         setRegistrationComplete(false);
                         onSelectOpportunity(sim.opportunity.id);
@@ -665,7 +943,10 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
             </div>
             <button
               type="button"
-              onClick={() => setShowRegisterFlow(true)}
+              onClick={() => {
+                play('tap');
+                setShowRegisterFlow(true);
+              }}
               className="aurora-cta-bg min-h-[48px] flex-1 sm:flex-initial sm:min-w-[240px] rounded-2xl px-6 text-sm font-semibold text-white shadow-lg shadow-[#0EA5E9]/25 transition hover:brightness-110"
             >
               {t(language, 'participate')}

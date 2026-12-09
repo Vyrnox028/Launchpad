@@ -1,17 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import {
   Award,
+  Camera,
   Check,
-  Compass,
   Copy,
   Download,
+  Eye,
   EyeOff,
   Flame,
   Globe,
+  Link as LinkIcon,
   Lock,
   Moon,
   Plus,
   Rocket,
+  Share2,
   ShieldCheck,
   Sparkles,
   Sun,
@@ -25,8 +28,11 @@ import {
   EVENT_TYPES,
   INTEREST_CATEGORIES,
 } from '../data/categories';
+import { AVATAR_PRESETS, BANNER_PRESETS } from '../data/themes';
+import { useSettings } from '../context/SettingsContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { t } from '../i18n/translations';
+import { useSound } from '../hooks/useSound';
+import { LANGUAGE_OPTIONS, t } from '../i18n/translations';
 import {
   AccessibilitySettings,
   EventType,
@@ -42,11 +48,11 @@ interface ProfileViewProps {
   allMatches: OpportunityMatch[];
   registrations: RegistrationRecord[];
   savedCount: number;
-  theme: 'dark' | 'light';
+  theme?: 'dark' | 'light';
   language: LanguageCode;
   accessibility: AccessibilitySettings;
   onUpdateProfile: (next: UserProfile) => void;
-  onToggleTheme: () => void;
+  onToggleTheme?: () => void;
   onChangeLanguage: (lang: LanguageCode) => void;
   onUpdateAccessibility: (next: AccessibilitySettings) => void;
   onSelectOpportunity: (id: string) => void;
@@ -63,11 +69,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   allMatches,
   registrations,
   savedCount,
-  theme,
   language,
   accessibility,
   onUpdateProfile,
-  onToggleTheme,
   onChangeLanguage,
   onUpdateAccessibility,
   onSelectOpportunity,
@@ -78,14 +82,35 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onReferralCopied,
   onToast,
 }) => {
+  const { resolvedTheme, toggleDaybreakWithReveal } = useSettings();
+  const { play } = useSound();
   const [newSkill, setNewSkill] = useState('');
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+  const [publicPreviewOpen, setPublicPreviewOpen] = useState(false);
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
 
   const level = Math.floor(profile.points / 100) + 1;
   const levelProgress = profile.points % 100;
+  const activeAvatar =
+    AVATAR_PRESETS.find((a) => a.id === profile.avatarId) || AVATAR_PRESETS[0];
 
-  // Next best opportunities to level up: 1-2 missing skills away from 90%+ match
+  const completenessSteps = useMemo(() => {
+    return [
+      { label: 'Add display bio', done: profile.bio.trim().length > 12 },
+      { label: 'Pick 3+ interests', done: profile.interests.length >= 3 },
+      { label: 'Add 3+ skills', done: profile.skills.length >= 3 },
+      {
+        label: 'Add a portfolio or social link',
+        done: Boolean(profile.socialLinks.github || profile.socialLinks.portfolio || profile.socialLinks.linkedin),
+      },
+      { label: 'Complete 1+ registration', done: registrations.length > 0 },
+    ];
+  }, [profile.bio, profile.interests.length, profile.skills.length, profile.socialLinks, registrations.length]);
+
+  const completenessPct = Math.round(
+    (completenessSteps.filter((s) => s.done).length / completenessSteps.length) * 100
+  );
+
   const growthOpportunities = useMemo(() => {
     return allMatches
       .filter((m) => m.missingSkills.length > 0 && m.missingSkills.length <= 2)
@@ -94,6 +119,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const toggleInterest = (cat: InterestCategory) => {
     const exists = profile.interests.includes(cat);
+    play(exists ? 'chipDeselect' : 'chipSelect');
     const next = exists
       ? profile.interests.filter((c) => c !== cat)
       : [...profile.interests, cat];
@@ -104,12 +130,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     const trimmed = newSkill.trim();
     if (!trimmed) return;
     if (!profile.skills.some((s) => s.toLowerCase() === trimmed.toLowerCase())) {
-      onUpdateProfile({ ...profile, skills: [...profile.skills, trimmed] });
+      play('chipSelect');
+      onUpdateProfile({
+        ...profile,
+        skills: [...profile.skills, trimmed],
+        skillProficiency: { ...profile.skillProficiency, [trimmed]: 70 },
+      });
     }
     setNewSkill('');
   };
 
   const removeSkill = (skill: string) => {
+    play('chipDeselect');
     onUpdateProfile({
       ...profile,
       skills: profile.skills.filter((s) => s !== skill),
@@ -118,6 +150,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const toggleEventType = (type: EventType) => {
     const exists = profile.preferences.eventTypes.includes(type);
+    play(exists ? 'chipDeselect' : 'chipSelect');
     const next = exists
       ? profile.preferences.eventTypes.filter((e) => e !== type)
       : [...profile.preferences.eventTypes, type];
@@ -128,6 +161,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
 
   const copyReferral = async () => {
+    play('save');
     const link = `${window.location.origin}/?ref=${profile.referralCode}`;
     try {
       await navigator.clipboard.writeText(link);
@@ -138,38 +172,181 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     onToast('Referral invite link copied! (+25 pts)');
   };
 
+  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        play('save');
+        onUpdateProfile({ ...profile, customAvatarDataUrl: reader.result });
+        onToast('Profile avatar updated');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   return (
     <div className="space-y-7 pb-10">
-      {/* Header Summary + Gamification Level Bar */}
-      <section className="glass-surface rounded-3xl border border-slate-200/90 bg-white/85 p-5 sm:p-7 backdrop-blur-xl dark:border-slate-800/90 dark:bg-slate-900/70">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-              {profile.name}
-            </h1>
-            <p className="mt-1 text-sm text-slate-900/70 dark:text-[#94A3B8]">
-              {profile.city} · {registrations.length} registered · {savedCount} saved
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onOpenOrganiserStudio}
-              className="aurora-cta-bg min-h-[44px] rounded-xl px-4 text-xs font-semibold text-white shadow-sm whitespace-nowrap"
-            >
-              {t(language, 'organiserStudio')}
-            </button>
-
-            <button
-              type="button"
-              onClick={onRerunOnboarding}
-              className="min-h-[44px] rounded-xl border border-slate-900/15 bg-white px-3.5 text-xs font-semibold text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC] whitespace-nowrap"
-            >
-              Re-run Onboarding
-            </button>
+      {/* Cover Banner + Identity Card */}
+      <section className="glass-surface overflow-hidden rounded-3xl border border-slate-200/90 bg-white/85 backdrop-blur-xl dark:border-slate-800/90 dark:bg-slate-900/70">
+        <div
+          className="relative h-28 sm:h-36 w-full p-4 flex items-end justify-end"
+          style={{
+            background:
+              profile.bannerGradient ||
+              'linear-gradient(120deg, #4F46E5 0%, #7C3AED 45%, #EC4899 100%)',
+          }}
+        >
+          <div className="flex flex-wrap gap-1.5">
+            {BANNER_PRESETS.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => {
+                  play('tap');
+                  onUpdateProfile({ ...profile, bannerGradient: b.gradient });
+                }}
+                aria-label={`Use ${b.label} banner`}
+                className={`h-6 w-6 rounded-full border-2 transition ${
+                  profile.bannerGradient === b.gradient ? 'border-white scale-110' : 'border-white/50'
+                }`}
+                style={{ background: b.gradient }}
+              />
+            ))}
           </div>
         </div>
+
+        <div className="p-5 sm:p-7 -mt-12 relative">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+            <div className="flex items-end gap-4">
+              <div className="relative">
+                {profile.customAvatarDataUrl ? (
+                  <img
+                    src={profile.customAvatarDataUrl}
+                    alt={profile.name}
+                    className="h-20 w-20 rounded-2xl object-cover border-4 border-white dark:border-[#070B14] shadow-lg"
+                  />
+                ) : (
+                  <div
+                    className="flex h-20 w-20 items-center justify-center rounded-2xl border-4 border-white dark:border-[#070B14] text-3xl text-white shadow-lg"
+                    style={{ background: activeAvatar.gradient }}
+                  >
+                    {activeAvatar.glyph}
+                  </div>
+                )}
+                <label
+                  className="absolute -bottom-1 -right-1 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-[#0EA5E9] text-white shadow hover:brightness-110"
+                  title="Upload custom photo"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <input type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
+                </label>
+              </div>
+
+              <div>
+                <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                  {profile.name}
+                </h1>
+                <p className="text-xs font-mono-tabular text-slate-900/65 dark:text-[#94A3B8]">
+                  @{profile.username} · {profile.city} · {registrations.length} registered · {savedCount} saved
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  play('cardOpen');
+                  setPublicPreviewOpen(true);
+                }}
+                className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-slate-900/15 bg-white px-3.5 text-xs font-semibold text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]"
+              >
+                <Eye className="w-3.5 h-3.5 text-[#22D3EE]" />
+                <span>Public Preview</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  play('tap');
+                  onOpenOrganiserStudio();
+                }}
+                className="aurora-cta-bg min-h-[42px] rounded-xl px-4 text-xs font-semibold text-white shadow-sm whitespace-nowrap"
+              >
+                {t(language, 'organiserStudio')}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  play('tap');
+                  onRerunOnboarding();
+                }}
+                className="min-h-[42px] rounded-xl border border-slate-900/15 bg-white px-3.5 text-xs font-semibold text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC] whitespace-nowrap"
+              >
+                Re-run Onboarding
+              </button>
+            </div>
+          </div>
+
+          {/* Avatar Presets + Profile Completeness */}
+          <div className="mt-5 grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="rounded-2xl border border-slate-200/80 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="text-xs font-semibold text-slate-900/70 dark:text-[#94A3B8] mb-2">
+                Choose Avatar Emblem
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {AVATAR_PRESETS.map((av) => (
+                  <button
+                    key={av.id}
+                    type="button"
+                    onClick={() => {
+                      play('tap');
+                      onUpdateProfile({
+                        ...profile,
+                        avatarId: av.id,
+                        customAvatarDataUrl: undefined,
+                      });
+                    }}
+                    className={`flex h-10 w-10 items-center justify-center rounded-xl text-base text-white transition ${
+                      profile.avatarId === av.id && !profile.customAvatarDataUrl
+                        ? 'ring-2 ring-[#22D3EE] scale-105'
+                        : 'opacity-75 hover:opacity-100'
+                    }`}
+                    style={{ background: av.gradient }}
+                    title={av.label}
+                  >
+                    {av.glyph}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/80 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+              <div className="flex items-center justify-between text-xs font-semibold">
+                <span className="text-[#0F172A] dark:text-[#F8FAFC]">Profile Completeness</span>
+                <span className="font-mono-tabular text-[#2DD4BF]">{completenessPct}%</span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/10">
+                <div className="aurora-cta-bg h-full rounded-full transition-all" style={{ width: `${completenessPct}%` }} />
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {completenessSteps.map((s) => (
+                  <span
+                    key={s.label}
+                    className={`inline-flex items-center gap-1 text-[11px] ${
+                      s.done ? 'text-[#0D9488] dark:text-[#2DD4BF]' : 'text-slate-900/55 dark:text-[#94A3B8]'
+                    }`}
+                  >
+                    {s.done ? <Check className="w-3 h-3" /> : <span className="h-1.5 w-1.5 rounded-full bg-current" />}
+                    {s.label}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
 
         {/* Launch Points & Streak Bar */}
         <div className="mt-6 rounded-2xl border border-slate-200/90 bg-slate-900/[0.03] p-4 dark:border-slate-800/90 dark:bg-white/[0.04]">
@@ -236,6 +413,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               );
             })}
           </div>
+        </div>
         </div>
       </section>
 
@@ -363,7 +541,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           Personalization & Preferences
         </h2>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div>
             <label htmlFor="prof-name" className="block text-xs font-semibold text-slate-900/70 dark:text-[#94A3B8]">
               Display Name
@@ -378,13 +556,34 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
 
           <div>
+            <label htmlFor="prof-username" className="block text-xs font-semibold text-slate-900/70 dark:text-[#94A3B8]">
+              Username
+            </label>
+            <input
+              id="prof-username"
+              type="text"
+              value={profile.username}
+              onChange={(e) =>
+                onUpdateProfile({
+                  ...profile,
+                  username: e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ''),
+                })
+              }
+              className="mt-1.5 w-full min-h-[42px] rounded-xl border border-slate-900/15 bg-white px-3 text-sm text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]"
+            />
+          </div>
+
+          <div>
             <label htmlFor="prof-city" className="block text-xs font-semibold text-slate-900/70 dark:text-[#94A3B8]">
               Home City
             </label>
             <select
               id="prof-city"
               value={profile.city}
-              onChange={(e) => onUpdateProfile({ ...profile, city: e.target.value })}
+              onChange={(e) => {
+                play('tap');
+                onUpdateProfile({ ...profile, city: e.target.value });
+              }}
               className="mt-1.5 w-full min-h-[42px] rounded-xl border border-slate-900/15 bg-white px-3 text-sm text-[#0F172A] dark:border-slate-700/90 dark:bg-[#0F172A] dark:text-[#F8FAFC]"
             >
               {CITIES.map((c) => (
@@ -409,10 +608,59 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
         </div>
 
-        {/* Interests */}
+        {/* Bio & Social Links */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="prof-bio" className="block text-xs font-semibold text-slate-900/70 dark:text-[#94A3B8]">
+              Short Bio
+            </label>
+            <textarea
+              id="prof-bio"
+              rows={3}
+              value={profile.bio}
+              onChange={(e) => onUpdateProfile({ ...profile, bio: e.target.value })}
+              placeholder="Tell organisers or teammates what you love building..."
+              className="mt-1.5 w-full rounded-xl border border-slate-900/15 bg-white p-3 text-xs text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {(
+              [
+                { key: 'github', label: 'GitHub URL / Handle', placeholder: 'github.com/you' },
+                { key: 'linkedin', label: 'LinkedIn URL', placeholder: 'linkedin.com/in/you' },
+                { key: 'portfolio', label: 'Portfolio / Website', placeholder: 'https://yoursite.dev' },
+                { key: 'twitter', label: 'X / Social Handle', placeholder: '@yourhandle' },
+              ] as const
+            ).map((s) => (
+              <div key={s.key}>
+                <label className="block text-[11px] font-semibold text-slate-900/70 dark:text-[#94A3B8]">
+                  {s.label}
+                </label>
+                <div className="mt-1 flex items-center gap-1.5 rounded-xl border border-slate-900/15 bg-white px-2.5 dark:border-slate-700/90 dark:bg-white/5">
+                  <LinkIcon className="w-3.5 h-3.5 text-[#22D3EE] shrink-0" />
+                  <input
+                    type="text"
+                    value={profile.socialLinks[s.key] || ''}
+                    placeholder={s.placeholder}
+                    onChange={(e) =>
+                      onUpdateProfile({
+                        ...profile,
+                        socialLinks: { ...profile.socialLinks, [s.key]: e.target.value },
+                      })
+                    }
+                    className="w-full min-h-[38px] bg-transparent text-xs text-[#0F172A] focus:outline-none dark:text-[#F8FAFC]"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Interests & Strength Sliders */}
         <div>
           <div className="text-xs font-semibold text-slate-900/70 dark:text-[#94A3B8]">
-            Interests
+            Interests & Priority Weighting
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
             {INTEREST_CATEGORIES.map((cat) => {
@@ -438,25 +686,88 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               );
             })}
           </div>
+          {profile.interests.length > 0 && (
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {profile.interests.map((cat) => {
+                const strength = profile.interestStrength[cat] ?? 80;
+                return (
+                  <div
+                    key={cat}
+                    className="rounded-xl border border-slate-200/80 bg-slate-900/[0.02] px-3 py-2 dark:border-white/10 dark:bg-white/[0.03]"
+                  >
+                    <div className="flex items-center justify-between text-[11px] font-semibold">
+                      <span>{cat} Focus</span>
+                      <span className="font-mono-tabular text-[#22D3EE]">{strength}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={20}
+                      max={100}
+                      step={5}
+                      value={strength}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        play('slider', { value: val / 100 });
+                        onUpdateProfile({
+                          ...profile,
+                          interestStrength: { ...profile.interestStrength, [cat]: val },
+                        });
+                      }}
+                      className="mt-1 w-full accent-[#22D3EE]"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        {/* Skills */}
+        {/* Skills & Proficiency Sliders */}
         <div>
           <div className="text-xs font-semibold text-slate-900/70 dark:text-[#94A3B8]">
-            Skills
+            Skills & Self-Rated Proficiency
           </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {profile.skills.map((skill) => (
-              <button
-                key={skill}
-                type="button"
-                onClick={() => removeSkill(skill)}
-                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-[#2DD4BF]/15 px-3 text-xs font-semibold text-[#0D9488] dark:text-[#2DD4BF]"
-              >
-                <span>{skill}</span>
-                <X className="w-3 h-3" />
-              </button>
-            ))}
+          <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {profile.skills.map((skill) => {
+              const lvl = profile.skillProficiency[skill] ?? 70;
+              return (
+                <div
+                  key={skill}
+                  className="rounded-xl border border-slate-200/80 bg-[#2DD4BF]/5 px-3 py-2 dark:border-white/10"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#0D9488] dark:text-[#2DD4BF]">{skill}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-tabular text-[11px] opacity-80">{lvl}%</span>
+                      <button
+                        type="button"
+                        onClick={() => removeSkill(skill)}
+                        aria-label={`Remove ${skill}`}
+                        className="rounded-full p-0.5 hover:bg-rose-500/15 hover:text-rose-500"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={10}
+                    max={100}
+                    step={5}
+                    value={lvl}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      play('slider', { value: val / 100 });
+                      onUpdateProfile({
+                        ...profile,
+                        skillProficiency: { ...profile.skillProficiency, [skill]: val },
+                      });
+                    }}
+                    className="mt-1 w-full accent-[#2DD4BF]"
+                  />
+                </div>
+              );
+            })}
           </div>
           <div className="mt-2.5 flex gap-2 max-w-sm">
             <input
@@ -546,24 +857,41 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {t(language, 'accessibilityTitle')}
           </h2>
 
-          <div className="grid grid-cols-2 gap-3 text-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <button
               type="button"
-              onClick={onToggleTheme}
+              onClick={(e) => {
+                play('tap', { x: e.clientX });
+                toggleDaybreakWithReveal({ clientX: e.clientX, clientY: e.clientY });
+              }}
               className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-900/15 bg-white font-semibold text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]"
             >
-              {theme === 'dark' ? <Sun className="w-4 h-4 text-[#FACC15]" /> : <Moon className="w-4 h-4" />}
-              <span>{theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+              {resolvedTheme !== 'daybreak-light' ? (
+                <Sun className="w-4 h-4 text-[#FACC15]" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
+              <span>{resolvedTheme !== 'daybreak-light' ? 'Switch to Daybreak' : 'Switch to Aurora Night'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => onChangeLanguage(language === 'en' ? 'hi' : 'en')}
-              className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl border border-slate-900/15 bg-white font-semibold text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]"
-            >
-              <Globe className="w-4 h-4 text-[#22D3EE]" />
-              <span>{language === 'en' ? 'Switch to हिंदी' : 'Switch to English'}</span>
-            </button>
+            <div className="flex items-center gap-2 rounded-xl border border-slate-900/15 bg-white px-3 dark:border-slate-700/90 dark:bg-white/5">
+              <Globe className="w-4 h-4 text-[#22D3EE] shrink-0" />
+              <select
+                value={language}
+                onChange={(e) => {
+                  play('tap');
+                  onChangeLanguage(e.target.value as LanguageCode);
+                }}
+                aria-label="Interface language"
+                className="w-full min-h-[40px] bg-transparent text-xs font-semibold text-[#0F172A] focus:outline-none dark:bg-[#0F172A] dark:text-[#F8FAFC]"
+              >
+                {LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.nativeLabel} ({opt.label})
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -573,7 +901,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <button
                   key={sz}
                   type="button"
-                  onClick={() => onUpdateAccessibility({ ...accessibility, textSize: sz })}
+                  onClick={() => {
+                    play('tick');
+                    onUpdateAccessibility({ ...accessibility, textSize: sz });
+                  }}
                   className={`min-h-[34px] rounded-lg px-3 font-semibold uppercase ${
                     accessibility.textSize === sz
                       ? 'bg-white text-[#0F172A] shadow-sm dark:bg-[#0EA5E9] dark:text-white'
@@ -643,6 +974,111 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           )}
         </section>
       </div>
+
+      {/* Public Profile Preview & Shareable Card Modal */}
+      {publicPreviewOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Public Profile Preview"
+        >
+          <div className="w-full max-w-lg overflow-hidden rounded-3xl border border-slate-900/15 bg-[#F8FAFC] shadow-2xl dark:border-slate-700/90 dark:bg-[#070B14]">
+            <div
+              className="h-24 p-4 flex justify-end items-start"
+              style={{
+                background:
+                  profile.bannerGradient ||
+                  'linear-gradient(120deg, #4F46E5 0%, #7C3AED 45%, #EC4899 100%)',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  play('modalClose');
+                  setPublicPreviewOpen(false);
+                }}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 -mt-10 space-y-4">
+              <div className="flex items-end gap-3.5">
+                {profile.customAvatarDataUrl ? (
+                  <img
+                    src={profile.customAvatarDataUrl}
+                    alt={profile.name}
+                    className="h-16 w-16 rounded-2xl object-cover border-4 border-white dark:border-[#070B14]"
+                  />
+                ) : (
+                  <div
+                    className="flex h-16 w-16 items-center justify-center rounded-2xl border-4 border-white dark:border-[#070B14] text-2xl text-white"
+                    style={{ background: activeAvatar.gradient }}
+                  >
+                    {activeAvatar.glyph}
+                  </div>
+                )}
+                <div>
+                  <h3 className="font-display text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                    {profile.name}
+                  </h3>
+                  <p className="text-xs font-mono-tabular text-slate-900/65 dark:text-[#94A3B8]">
+                    @{profile.username} · {profile.city} · Level {level}
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-xs leading-relaxed text-slate-900/80 dark:text-slate-300">
+                {profile.bio || 'No public bio added yet.'}
+              </p>
+
+              <div className="rounded-2xl border border-[#2DD4BF]/30 bg-[#2DD4BF]/10 p-3 text-xs text-[#0F766E] dark:text-[#2DD4BF]">
+                <strong>Privacy Shield Active:</strong>{' '}
+                {profile.privacy.hideEmail ? 'Email hidden' : 'Email visible'} ·{' '}
+                {profile.privacy.hidePhone ? 'Phone hidden' : 'Phone visible'} ·{' '}
+                {profile.privacy.anonymousBrowsing ? 'Anonymous browsing on' : 'Standard visibility'}
+              </div>
+
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-900/60 dark:text-[#94A3B8]">
+                  Verified Skills ({profile.skills.length})
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {profile.skills.map((s) => (
+                    <span
+                      key={s}
+                      className="rounded-lg bg-slate-900/5 px-2.5 py-1 text-[11px] font-semibold dark:bg-white/10"
+                    >
+                      {s} ({profile.skillProficiency[s] ?? 70}%)
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    play('save');
+                    const cardText = `${profile.name} (@${profile.username}) · ${profile.city}\nInterests: ${profile.interests.join(', ')}\nSkills: ${profile.skills.join(', ')}\nJoin me on Launchpad: ${window.location.origin}/?ref=${profile.referralCode}`;
+                    try {
+                      await navigator.clipboard.writeText(cardText);
+                    } catch {
+                      // ignore
+                    }
+                    onToast('Shareable Launchpad profile card copied!');
+                  }}
+                  className="aurora-cta-bg flex-1 min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl text-xs font-semibold text-white"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>Copy Shareable Card</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

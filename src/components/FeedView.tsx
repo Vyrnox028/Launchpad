@@ -1,9 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import {
   ArrowRight,
   BadgeCheck,
   Bookmark,
+  CalendarClock,
   Check,
   Clock,
   Coins,
@@ -12,6 +22,7 @@ import {
   Lock,
   Radar,
   RefreshCw,
+  Rocket,
   Shuffle,
   Sparkles,
   TrendingUp,
@@ -19,8 +30,11 @@ import {
   Zap,
 } from 'lucide-react';
 import { CATEGORY_MAP } from '../data/categories';
+import { useSettings } from '../context/SettingsContext';
+import { useSound } from '../hooks/useSound';
 import { t } from '../i18n/translations';
 import {
+  CollectionBoard,
   InterestCategory,
   LanguageCode,
   OpportunityMatch,
@@ -38,21 +52,42 @@ interface FeedViewProps {
   savedIds: string[];
   registeredIds: string[];
   compareIds: string[];
+  collectionBoards?: CollectionBoard[];
   language: LanguageCode;
   reducedMotion: boolean;
   onSelectOpportunity: (id: string) => void;
   onToggleSave: (id: string) => void;
   onToggleCompare: (id: string) => void;
+  onAddToBoard?: (boardId: string, oppId: string) => void;
   onDismiss: (id: string) => void;
   onSurpriseMe: () => void;
   onOpenHowItWorks: () => void;
   onOpenExplore: () => void;
   onOpenPerks: () => void;
+  onOpenCalendar?: () => void;
   onClaimDailyCheckIn: () => void;
   onRedeemPerk: (perkId: PerkId) => void;
+  onToast?: (msg: string) => void;
 }
 
 type HomeQuickFilter = 'all' | 'top90' | 'weekend' | 'free' | InterestCategory;
+
+function useCountUp(target: number): number {
+  const [val, setVal] = useState(target);
+  useEffect(() => {
+    let raf = 0;
+    const startVal = Math.max(0, Math.round(target * 0.65));
+    const startTime = performance.now();
+    const step = (now: number) => {
+      const p = Math.min(1, (now - startTime) / 550);
+      setVal(Math.round(startVal + (target - startVal) * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target]);
+  return val;
+}
 
 export const FeedView: React.FC<FeedViewProps> = ({
   profile,
@@ -60,25 +95,35 @@ export const FeedView: React.FC<FeedViewProps> = ({
   savedIds,
   registeredIds,
   compareIds,
+  collectionBoards = [],
   language,
   reducedMotion,
   onSelectOpportunity,
   onToggleSave,
   onToggleCompare,
+  onAddToBoard,
   onDismiss,
   onSurpriseMe,
   onOpenHowItWorks,
   onOpenExplore,
   onOpenPerks,
+  onOpenCalendar,
   onClaimDailyCheckIn,
   onRedeemPerk,
+  onToast,
 }) => {
+  const { formatDate, themeDef } = useSettings();
+  const { play } = useSound();
   const [quickFilter, setQuickFilter] = useState<HomeQuickFilter>('all');
   const [refreshing, setRefreshing] = useState(false);
 
   const handleRefresh = () => {
+    play('pullRefresh');
     setRefreshing(true);
-    window.setTimeout(() => setRefreshing(false), 500);
+    window.setTimeout(() => {
+      setRefreshing(false);
+      onToast?.('Launch radar refreshed');
+    }, 650);
   };
 
   const todayKey = new Date().toISOString().slice(0, 10);
@@ -111,6 +156,29 @@ export const FeedView: React.FC<FeedViewProps> = ({
     return matches.filter((m) => formatDeadlineCountdown(m.opportunity.deadlineISO).urgent).length;
   }, [matches]);
 
+  const upcomingTimeline = useMemo(() => {
+    return matches
+      .filter((m) => regSet.has(m.opportunity.id) || savedSet.has(m.opportunity.id))
+      .sort(
+        (a, b) =>
+          new Date(a.opportunity.dateISO).getTime() - new Date(b.opportunity.dateISO).getTime()
+      )
+      .slice(0, 4);
+  }, [matches, regSet, savedSet]);
+
+  const weeklyActivityData = useMemo(() => {
+    const base = profile.points % 12;
+    return [
+      { day: 'Mon', Matches: 8 + (base % 4), Activity: 2 },
+      { day: 'Tue', Matches: 11 + (base % 3), Activity: 3 },
+      { day: 'Wed', Matches: 9 + (base % 5), Activity: 4 },
+      { day: 'Thu', Matches: 14, Activity: 3 + (savedIds.length % 3) },
+      { day: 'Fri', Matches: 16, Activity: 4 + (registeredIds.length % 4) },
+      { day: 'Sat', Matches: 19, Activity: 5 + (profile.streakDays % 3) },
+      { day: 'Sun', Matches: 15, Activity: 4 },
+    ];
+  }, [profile.points, profile.streakDays, savedIds.length, registeredIds.length]);
+
   const trendingInCity = useMemo(() => {
     const cityMatches = matches.filter(
       (m) => m.opportunity.city.toLowerCase() === profile.city.toLowerCase()
@@ -124,7 +192,6 @@ export const FeedView: React.FC<FeedViewProps> = ({
     return matches.filter((m) => isPostedToday(m.opportunity.postedAtISO)).slice(0, 4);
   }, [matches]);
 
-  // Hidden-Gem / Skill-Stretch picks unlocked by Super-Match Radar (40 pts)
   const radarGems = useMemo(() => {
     return matches
       .filter((m) => m.missingSkills.length === 1 && m.score >= 70)
@@ -146,6 +213,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
   }, [filteredMatches, spotlight]);
 
   const topScore = matches[0]?.score ?? 0;
+  const animRegistered = useCountUp(registeredIds.length);
+  const animSaved = useCountUp(savedIds.length);
+  const animPoints = useCountUp(profile.points);
+  const animStreak = useCountUp(profile.streakDays);
 
   return (
     <div className="space-y-8 pb-8">
@@ -206,7 +277,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
             <button
               type="button"
               disabled={claimedToday}
-              onClick={onClaimDailyCheckIn}
+              onClick={() => {
+                play('streak');
+                onClaimDailyCheckIn();
+              }}
               className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold transition whitespace-nowrap ${
                 claimedToday
                   ? 'border border-[#2DD4BF]/40 bg-[#2DD4BF]/10 text-[#0D9488] dark:text-[#2DD4BF]'
@@ -219,7 +293,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
             <button
               type="button"
-              onClick={onOpenPerks}
+              onClick={() => {
+                play('tap');
+                onOpenPerks();
+              }}
               className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-[#FACC15]/40 bg-[#FACC15]/10 px-3.5 text-xs font-semibold text-[#A16207] dark:text-[#FACC15] hover:bg-[#FACC15]/20 transition whitespace-nowrap"
             >
               <Coins className="w-3.5 h-3.5" />
@@ -228,7 +305,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
             <button
               type="button"
-              onClick={onSurpriseMe}
+              onClick={() => {
+                play('cardOpen');
+                onSurpriseMe();
+              }}
               className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-slate-900/15 bg-white/80 px-3.5 text-xs font-semibold text-[#0F172A] transition hover:bg-white dark:border-slate-700/90 dark:bg-slate-900/70 dark:text-[#F8FAFC] whitespace-nowrap"
             >
               <Shuffle className="w-3.5 h-3.5 text-[#EC4899]" />
@@ -238,16 +318,24 @@ export const FeedView: React.FC<FeedViewProps> = ({
             <button
               type="button"
               onClick={handleRefresh}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-900/15 bg-white/80 text-[#0F172A] transition hover:bg-white dark:border-slate-700/90 dark:bg-slate-900/70 dark:text-[#F8FAFC]"
+              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-900/15 bg-white/80 px-3 text-xs font-semibold text-[#0F172A] transition hover:bg-white dark:border-slate-700/90 dark:bg-slate-900/70 dark:text-[#F8FAFC]"
               aria-label="Refresh feed"
               title="Refresh matches"
             >
-              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+              {refreshing ? (
+                <Rocket className="w-4 h-4 text-[#22D3EE] animate-bounce" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
+              <span className="hidden sm:inline">{refreshing ? 'Scanning...' : 'Refresh'}</span>
             </button>
 
             <button
               type="button"
-              onClick={onOpenHowItWorks}
+              onClick={() => {
+                play('tap');
+                onOpenHowItWorks();
+              }}
               className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-900/15 bg-white/80 text-[#0F172A] transition hover:bg-white dark:border-slate-700/90 dark:bg-slate-900/70 dark:text-[#F8FAFC]"
               aria-label={t(language, 'howItWorks')}
               title={t(language, 'howItWorks')}
@@ -294,6 +382,144 @@ export const FeedView: React.FC<FeedViewProps> = ({
         </div>
       </section>
 
+      {/* 1b. Personal Dashboard Stats + Upcoming Timeline + Weekly Activity Chart */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Left: 4 Stat KPI Cards + Upcoming Timeline */}
+        <div className="lg:col-span-7 space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[
+              { label: 'Registered', value: animRegistered, color: 'text-[#2DD4BF]' },
+              { label: 'Saved Picks', value: animSaved, color: 'text-[#0EA5E9]' },
+              { label: 'Launch Points', value: animPoints, color: 'text-[#FACC15]' },
+              { label: 'Day Streak', value: `${animStreak}d`, color: 'text-[#F97316]' },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className="glass-surface rounded-2xl border border-slate-200/90 bg-white/80 p-3.5 dark:border-slate-800/90 dark:bg-slate-900/65"
+              >
+                <div className="text-[11px] font-medium text-slate-900/65 dark:text-[#94A3B8]">
+                  {stat.label}
+                </div>
+                <div className={`mt-1 font-display font-mono-tabular text-2xl font-bold ${stat.color}`}>
+                  {stat.value}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="glass-surface rounded-2xl border border-slate-200/90 bg-white/80 p-4 dark:border-slate-800/90 dark:bg-slate-900/65">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2 font-display text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                <CalendarClock className="w-4 h-4 text-[#22D3EE]" />
+                <span>Upcoming Events Timeline</span>
+              </div>
+              {onOpenCalendar && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    play('tap');
+                    onOpenCalendar();
+                  }}
+                  className="text-xs font-semibold text-[#0284C7] dark:text-[#38BDF8] hover:underline"
+                >
+                  Open Calendar
+                </button>
+              )}
+            </div>
+
+            {upcomingTimeline.length === 0 ? (
+              <p className="text-xs text-slate-900/65 dark:text-[#94A3B8] py-2">
+                Save or register for opportunities to build your personal launch timeline.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {upcomingTimeline.map((m) => (
+                  <button
+                    key={m.opportunity.id}
+                    type="button"
+                    onClick={() => {
+                      play('cardOpen');
+                      onSelectOpportunity(m.opportunity.id);
+                    }}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200/70 bg-white/60 px-3 py-2 text-left text-xs transition hover:border-[#22D3EE]/60 dark:border-white/10 dark:bg-white/[0.03]"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          regSet.has(m.opportunity.id) ? 'bg-[#2DD4BF]' : 'bg-[#FACC15]'
+                        }`}
+                      />
+                      <span className="truncate font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                        {m.opportunity.title}
+                      </span>
+                    </div>
+                    <span className="shrink-0 font-mono-tabular text-[11px] text-slate-900/65 dark:text-[#94A3B8]">
+                      {formatDate(m.opportunity.dateISO)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Weekly Discovery Activity Chart */}
+        <div className="lg:col-span-5 glass-surface rounded-2xl border border-slate-200/90 bg-white/80 p-4 dark:border-slate-800/90 dark:bg-slate-900/65 flex flex-col justify-between">
+          <div className="flex items-center justify-between mb-2">
+            <div>
+              <div className="font-display text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                Weekly Discovery Pulse
+              </div>
+              <div className="text-[11px] text-slate-900/60 dark:text-[#94A3B8]">
+                Top matches surfaced vs. actions taken
+              </div>
+            </div>
+            <span className="rounded-lg bg-[#2DD4BF]/12 px-2 py-1 font-mono-tabular text-[11px] font-semibold text-[#0D9488] dark:text-[#2DD4BF]">
+              +24% this week
+            </span>
+          </div>
+
+          <div className="h-44 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={weeklyActivityData} margin={{ top: 8, right: 6, left: -24, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="pulseFill" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor={themeDef.defaultAccent} stopOpacity={0.45} />
+                    <stop offset="95%" stopColor={themeDef.defaultAccent} stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.16)" />
+                <XAxis dataKey="day" tick={{ fontSize: 10, fill: '#94A3B8' }} />
+                <YAxis tick={{ fontSize: 10, fill: '#94A3B8' }} />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#070B14',
+                    borderColor: 'rgba(255,255,255,0.15)',
+                    borderRadius: '10px',
+                    color: '#F8FAFC',
+                    fontSize: '11px',
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="Matches"
+                  stroke={themeDef.defaultAccent}
+                  strokeWidth={2}
+                  fill="url(#pulseFill)"
+                />
+                <Area
+                  type="monotone"
+                  dataKey="Activity"
+                  stroke="#2DD4BF"
+                  strokeWidth={2}
+                  fill="transparent"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </section>
+
       {/* 2. Quick-Filter Strip directly on Home */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
         {(
@@ -307,7 +533,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
           <button
             key={item.id}
             type="button"
-            onClick={() => setQuickFilter(item.id)}
+            onClick={(e) => {
+              play('tap', { x: e.clientX });
+              setQuickFilter(item.id);
+            }}
             className={`min-h-[40px] shrink-0 rounded-xl border px-3.5 text-xs font-semibold transition whitespace-nowrap ${
               quickFilter === item.id
                 ? 'border-transparent aurora-cta-bg text-white shadow-sm'
@@ -324,7 +553,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
             <button
               key={cat}
               type="button"
-              onClick={() => setQuickFilter(active ? 'all' : cat)}
+              onClick={(e) => {
+                play(active ? 'chipDeselect' : 'chipSelect', { x: e.clientX });
+                setQuickFilter(active ? 'all' : cat);
+              }}
               className={`min-h-[40px] inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition whitespace-nowrap ${
                 active
                   ? 'border-transparent text-white shadow-sm'
@@ -680,9 +912,12 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     isCompared={cmpSet.has(m.opportunity.id)}
                     language={language}
                     reducedMotion={reducedMotion}
+                    collectionBoards={collectionBoards}
+                    onAddToBoard={onAddToBoard}
                     onSelect={onSelectOpportunity}
                     onToggleSave={onToggleSave}
                     onToggleCompare={onToggleCompare}
+                    onToast={onToast}
                   />
                 </div>
               ))}
@@ -766,10 +1001,13 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     language={language}
                     enableSwipe={true}
                     reducedMotion={reducedMotion}
+                    collectionBoards={collectionBoards}
+                    onAddToBoard={onAddToBoard}
                     onSelect={onSelectOpportunity}
                     onToggleSave={onToggleSave}
                     onToggleCompare={onToggleCompare}
                     onDismiss={onDismiss}
+                    onToast={onToast}
                   />
                 ))}
               </motion.div>

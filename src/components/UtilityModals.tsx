@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BadgeCheck,
   Bell,
@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { useSound } from '../hooks/useSound';
 import { t } from '../i18n/translations';
 import {
   LanguageCode,
@@ -50,6 +51,14 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   onMarkAllRead,
   onSelectOpportunity,
 }) => {
+  const { play } = useSound();
+  const [filterType, setFilterType] = useState<'all' | NotificationItem['type']>('all');
+
+  const filtered = useMemo(() => {
+    if (filterType === 'all') return notifications;
+    return notifications.filter((n) => n.type === filterType);
+  }, [notifications, filterType]);
+
   if (!open) return null;
 
   return (
@@ -70,14 +79,20 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onMarkAllRead}
+              onClick={() => {
+                play('tap');
+                onMarkAllRead();
+              }}
               className="text-xs font-semibold text-[#0284C7] dark:text-[#38BDF8] hover:underline"
             >
               {t(language, 'markAllRead')}
             </button>
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => {
+                play('modalClose');
+                onClose();
+              }}
               className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-full hover:bg-slate-900/5 dark:hover:bg-white/10"
               aria-label="Close notifications"
             >
@@ -86,17 +101,47 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           </div>
         </div>
 
-        <div className="mt-3 max-h-[65vh] space-y-2.5 overflow-y-auto">
-          {notifications.length === 0 ? (
+        {/* Category Filter Tabs */}
+        <div className="mt-3 flex items-center gap-1.5 overflow-x-auto pb-1">
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'match', label: 'Matches' },
+              { id: 'reminder', label: 'Reminders' },
+              { id: 'message', label: 'Messages' },
+              { id: 'registration', label: 'Registrations' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                play('tick');
+                setFilterType(tab.id);
+              }}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${
+                filterType === tab.id
+                  ? 'aurora-cta-bg text-white'
+                  : 'bg-slate-900/5 text-slate-900/70 dark:bg-white/5 dark:text-[#94A3B8]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-3 max-h-[60vh] space-y-2.5 overflow-y-auto">
+          {filtered.length === 0 ? (
             <p className="py-8 text-center text-xs text-slate-900/60 dark:text-[#94A3B8]">
               You’re all caught up!
             </p>
           ) : (
-            notifications.map((n) => (
+            filtered.map((n) => (
               <button
                 key={n.id}
                 type="button"
                 onClick={() => {
+                  play('tap');
                   if (n.opportunityId) {
                     onClose();
                     onSelectOpportunity(n.opportunityId);
@@ -122,7 +167,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   );
 };
 
-/* 3. Compare Side-by-Side Modal (up to 3 opportunities) */
+/* 3. Compare Side-by-Side Modal (up to 4 opportunities) */
 interface CompareModalProps {
   open: boolean;
   items: OpportunityMatch[];
@@ -138,6 +183,7 @@ export const CompareModal: React.FC<CompareModalProps> = ({
   onRemoveCompare,
   onSelectOpportunity,
 }) => {
+  const { play } = useSound();
   if (!open) return null;
 
   return (
@@ -147,17 +193,20 @@ export const CompareModal: React.FC<CompareModalProps> = ({
       aria-modal="true"
       aria-label="Compare Opportunities"
     >
-      <div className="max-h-[90vh] w-full max-w-4xl overflow-hidden rounded-3xl border border-slate-900/15 bg-[#F8FAFC] shadow-2xl dark:border-slate-700/90 dark:bg-[#070B14] flex flex-col">
+      <div className="max-h-[90vh] w-full max-w-5xl overflow-hidden rounded-3xl border border-slate-900/15 bg-[#F8FAFC] shadow-2xl dark:border-slate-700/90 dark:bg-[#070B14] flex flex-col">
         <div className="flex items-center justify-between border-b border-slate-200/90 px-6 py-4 dark:border-slate-800/90">
           <div className="flex items-center gap-2">
             <GitCompare className="w-5 h-5 text-[#22D3EE]" />
             <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-              Compare Opportunities ({items.length}/3)
+              Compare Opportunities ({items.length}/4)
             </h2>
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              play('modalClose');
+              onClose();
+            }}
             className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-full hover:bg-slate-900/5 dark:hover:bg-white/10"
             aria-label="Close comparison"
           >
@@ -168,10 +217,10 @@ export const CompareModal: React.FC<CompareModalProps> = ({
         <div className="flex-1 overflow-auto p-5">
           {items.length === 0 ? (
             <p className="py-10 text-center text-sm text-slate-900/70 dark:text-[#94A3B8]">
-              Tap the compare icon on up to 3 opportunity cards to inspect them side by side.
+              Tap the compare icon on up to 4 opportunity cards to inspect them side by side.
             </p>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {items.map((m) => (
                 <div
                   key={m.opportunity.id}
@@ -184,7 +233,10 @@ export const CompareModal: React.FC<CompareModalProps> = ({
                       </span>
                       <button
                         type="button"
-                        onClick={() => onRemoveCompare(m.opportunity.id)}
+                        onClick={() => {
+                          play('chipDeselect');
+                          onRemoveCompare(m.opportunity.id);
+                        }}
                         className="text-slate-900/50 hover:text-rose-500 dark:text-[#94A3B8]"
                       >
                         Remove

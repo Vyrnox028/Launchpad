@@ -1,10 +1,31 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { LayoutGrid, List, Map as MapIcon, MapPin, Search, X } from 'lucide-react';
+import {
+  BookmarkPlus,
+  LayoutGrid,
+  List,
+  Map as MapIcon,
+  MapPin,
+  Rocket,
+  Search,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { CITIES, EVENT_TYPES, INTEREST_CATEGORIES } from '../data/categories';
+import { useSound } from '../hooks/useSound';
 import { t } from '../i18n/translations';
-import { EventType, InterestCategory, LanguageCode, OpportunityMatch } from '../types/launchpad';
+import {
+  CollectionBoard,
+  DifficultyLevel,
+  EventType,
+  InterestCategory,
+  LanguageCode,
+  OpportunityMatch,
+  SavedFilterPreset,
+} from '../types/launchpad';
 import { isThisWeekend } from '../utils/matching';
+import { enrichOpportunity } from '../utils/opportunityEnrichment';
 import { CategoryIcon } from './CategoryIcon';
 import { MapView } from './MapView';
 import { OpportunityCard } from './OpportunityCard';
@@ -15,11 +36,17 @@ interface ExploreViewProps {
   savedIds: string[];
   registeredIds: string[];
   compareIds: string[];
+  filterPresets?: SavedFilterPreset[];
+  collectionBoards?: CollectionBoard[];
   language: LanguageCode;
   reducedMotion: boolean;
   onSelectOpportunity: (id: string) => void;
   onToggleSave: (id: string) => void;
   onToggleCompare: (id: string) => void;
+  onAddToBoard?: (boardId: string, oppId: string) => void;
+  onSavePreset?: (preset: SavedFilterPreset) => void;
+  onDeletePreset?: (id: string) => void;
+  onToast?: (msg: string) => void;
 }
 
 type SortOption = 'best' | 'soonest' | 'newest';
@@ -31,12 +58,19 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   savedIds,
   registeredIds,
   compareIds,
+  filterPresets = [],
+  collectionBoards = [],
   language,
   reducedMotion,
   onSelectOpportunity,
   onToggleSave,
   onToggleCompare,
+  onAddToBoard,
+  onSavePreset,
+  onDeletePreset,
+  onToast,
 }) => {
+  const { play } = useSound();
   const [city, setCity] = useState<string>('All');
   const [selectedInterest, setSelectedInterest] = useState<InterestCategory | 'All'>('All');
   const [selectedType, setSelectedType] = useState<EventType | 'All'>('All');
@@ -46,17 +80,42 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [sortBy, setSortBy] = useState<SortOption>('best');
   const [viewMode, setViewMode] = useState<ViewLayout>('grid');
 
+  // Advanced Filters Drawer state
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [difficulty, setDifficulty] = useState<DifficultyLevel | 'any'>('any');
+  const [teamFormat, setTeamFormat] = useState<'any' | 'solo' | 'team'>('any');
+  const [certificateOnly, setCertificateOnly] = useState(false);
+  const [maxDurationHrs, setMaxDurationHrs] = useState(48);
+  const [minRating, setMinRating] = useState(4.0);
+  const [presetName, setPresetName] = useState('');
+
+  // Infinite scroll paging + Back-to-top rocket
+  const [visibleCount, setVisibleCount] = useState(9);
+  const [showBackToTop, setShowBackToTop] = useState(false);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onScroll = () => setShowBackToTop(window.scrollY > 420);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = matches.filter((m) => {
-      const o = m.opportunity;
+      const o = enrichOpportunity(m.opportunity);
       if (city !== 'All' && o.city !== city) return false;
       if (selectedInterest !== 'All' && o.category !== selectedInterest) return false;
       if (selectedType !== 'All' && o.eventType !== selectedType) return false;
       if (freeOnly && !o.isFree) return false;
       if (weekendOnly && !isThisWeekend(o.dateISO)) return false;
+      if (difficulty !== 'any' && o.difficulty !== difficulty) return false;
+      if (teamFormat !== 'any' && o.teamFormat !== 'both' && o.teamFormat !== teamFormat) return false;
+      if (certificateOnly && !o.certificateOffered) return false;
+      if ((o.durationHours || 2) > maxDurationHrs) return false;
+      if (o.organiser.rating < minRating) return false;
       if (q) {
-        const hay = `${o.title} ${o.summary} ${o.city} ${o.organiser.name} ${o.requiredSkills.join(' ')}`.toLowerCase();
+        const hay = `${o.title} ${o.summary} ${o.city} ${o.organiser.name} ${o.requiredSkills.join(' ')} ${(o.tags || []).join(' ')}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -73,20 +132,98 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     return [...list].sort(
       (a, b) => new Date(b.opportunity.postedAtISO).getTime() - new Date(a.opportunity.postedAtISO).getTime()
     );
-  }, [matches, city, selectedInterest, selectedType, freeOnly, weekendOnly, search, sortBy]);
+  }, [
+    matches,
+    city,
+    selectedInterest,
+    selectedType,
+    freeOnly,
+    weekendOnly,
+    difficulty,
+    teamFormat,
+    certificateOnly,
+    maxDurationHrs,
+    minRating,
+    search,
+    sortBy,
+  ]);
+
+  useEffect(() => {
+    setVisibleCount(9);
+  }, [city, selectedInterest, selectedType, freeOnly, weekendOnly, difficulty, teamFormat, certificateOnly, maxDurationHrs, minRating, search]);
+
+  // IntersectionObserver for smooth infinite scroll
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || visibleCount >= filtered.length) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount((v) => Math.min(filtered.length, v + 6));
+        }
+      },
+      { rootMargin: '180px' }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [filtered.length, visibleCount]);
 
   const resetFilters = () => {
+    play('chipDeselect');
     setCity('All');
     setSelectedInterest('All');
     setSelectedType('All');
     setFreeOnly(false);
     setWeekendOnly(false);
+    setDifficulty('any');
+    setTeamFormat('any');
+    setCertificateOnly(false);
+    setMaxDurationHrs(48);
+    setMinRating(4.0);
     setSearch('');
+  };
+
+  const applyPreset = (p: SavedFilterPreset) => {
+    play('tabSwitch');
+    setCity(p.city);
+    setSelectedInterest(p.interest);
+    setSelectedType(p.eventType);
+    setFreeOnly(p.freeOnly);
+    setWeekendOnly(p.weekendOnly);
+    setDifficulty(p.difficulty);
+    onToast?.(`Applied preset "${p.name}"`);
+  };
+
+  const handleSaveCurrentPreset = () => {
+    const clean = presetName.trim() || `${selectedInterest === 'All' ? 'All' : selectedInterest} · ${city}`;
+    play('save');
+    onSavePreset?.({
+      id: `preset-${Date.now()}`,
+      name: clean,
+      city,
+      interest: selectedInterest,
+      eventType: selectedType,
+      freeOnly,
+      weekendOnly,
+      difficulty,
+    });
+    setPresetName('');
   };
 
   const savedSet = useMemo(() => new Set(savedIds), [savedIds]);
   const regSet = useMemo(() => new Set(registeredIds), [registeredIds]);
   const cmpSet = useMemo(() => new Set(compareIds), [compareIds]);
+  const displayed = filtered.slice(0, visibleCount);
+
+  const activeChipCount =
+    (city !== 'All' ? 1 : 0) +
+    (selectedInterest !== 'All' ? 1 : 0) +
+    (selectedType !== 'All' ? 1 : 0) +
+    (freeOnly ? 1 : 0) +
+    (weekendOnly ? 1 : 0) +
+    (difficulty !== 'any' ? 1 : 0) +
+    (teamFormat !== 'any' ? 1 : 0) +
+    (certificateOnly ? 1 : 0);
 
   return (
     <div className="space-y-6 pb-8">
@@ -96,6 +233,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-900/45 dark:text-[#94A3B8]" />
             <input
+              id="explore-search-input"
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -106,7 +244,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
             {search && (
               <button
                 type="button"
-                onClick={() => setSearch('')}
+                onClick={() => {
+                  play('chipDeselect');
+                  setSearch('');
+                }}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-900/50 dark:text-[#94A3B8]"
                 aria-label="Clear search"
               >
@@ -116,12 +257,14 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* City selector */}
             <div className="relative">
               <MapPin className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#2DD4BF]" />
               <select
                 value={city}
-                onChange={(e) => setCity(e.target.value)}
+                onChange={(e) => {
+                  play('tap');
+                  setCity(e.target.value);
+                }}
                 aria-label="Filter by city"
                 className="min-h-[44px] rounded-xl border border-slate-900/15 bg-white pl-9 pr-8 text-xs font-semibold text-[#0F172A] focus:border-[#0EA5E9] focus:outline-none dark:border-slate-700/90 dark:bg-[#0F172A] dark:text-[#F8FAFC]"
               >
@@ -135,10 +278,12 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               </select>
             </div>
 
-            {/* Sort selector */}
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              onChange={(e) => {
+                play('tap');
+                setSortBy(e.target.value as SortOption);
+              }}
               aria-label="Sort opportunities"
               className="min-h-[44px] rounded-xl border border-slate-900/15 bg-white px-3 text-xs font-semibold text-[#0F172A] focus:border-[#0EA5E9] focus:outline-none dark:border-slate-700/90 dark:bg-[#0F172A] dark:text-[#F8FAFC]"
             >
@@ -147,7 +292,27 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               <option value="newest">{t(language, 'sortNewest')}</option>
             </select>
 
-            {/* Grid / List / Map toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                play('tap');
+                setDrawerOpen((d) => !d);
+              }}
+              className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
+                drawerOpen || activeChipCount > 0
+                  ? 'border-[#22D3EE] bg-[#22D3EE]/12 text-[#0891B2] dark:text-[#22D3EE]'
+                  : 'border-slate-900/15 bg-white text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              <span>Filters</span>
+              {activeChipCount > 0 && (
+                <span className="rounded-full bg-[#0EA5E9] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                  {activeChipCount}
+                </span>
+              )}
+            </button>
+
             <div className="inline-flex rounded-xl bg-slate-900/5 p-1 dark:bg-white/5">
               {(
                 [
@@ -159,7 +324,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setViewMode(tab.id)}
+                  onClick={() => {
+                    play('tabSwitch');
+                    setViewMode(tab.id);
+                  }}
                   aria-pressed={viewMode === tab.id}
                   className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition whitespace-nowrap ${
                     viewMode === tab.id
@@ -175,11 +343,165 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           </div>
         </div>
 
+        {/* Saved Filter Presets Row */}
+        {filterPresets.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-slate-900/60 dark:text-[#94A3B8]">Saved presets:</span>
+            {filterPresets.map((p) => (
+              <div
+                key={p.id}
+                className="inline-flex items-center rounded-xl border border-slate-200/90 bg-white/70 dark:border-white/10 dark:bg-white/[0.04]"
+              >
+                <button
+                  type="button"
+                  onClick={() => applyPreset(p)}
+                  className="px-3 py-1.5 font-semibold text-[#0F172A] dark:text-[#F8FAFC] hover:underline"
+                >
+                  {p.name}
+                </button>
+                {onDeletePreset && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      play('chipDeselect');
+                      onDeletePreset(p.id);
+                    }}
+                    className="pr-2 text-slate-900/45 hover:text-rose-500 dark:text-[#94A3B8]"
+                    aria-label={`Delete preset ${p.name}`}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Expandable Advanced Filters Drawer */}
+        {drawerOpen && (
+          <div className="rounded-2xl border border-[#22D3EE]/30 bg-slate-900/[0.03] p-4 dark:bg-white/[0.04] space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-900/70 dark:text-[#94A3B8]">
+                  Difficulty
+                </label>
+                <select
+                  value={difficulty}
+                  onChange={(e) => {
+                    play('tap');
+                    setDifficulty(e.target.value as DifficultyLevel | 'any');
+                  }}
+                  className="mt-1.5 w-full min-h-[38px] rounded-xl border border-slate-900/15 bg-white px-2.5 font-medium dark:border-white/15 dark:bg-[#0F172A]"
+                >
+                  <option value="any">Any Level</option>
+                  <option value="beginner">Beginner Friendly</option>
+                  <option value="intermediate">Intermediate</option>
+                  <option value="advanced">Advanced</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-900/70 dark:text-[#94A3B8]">
+                  Team Format
+                </label>
+                <select
+                  value={teamFormat}
+                  onChange={(e) => {
+                    play('tap');
+                    setTeamFormat(e.target.value as 'any' | 'solo' | 'team');
+                  }}
+                  className="mt-1.5 w-full min-h-[38px] rounded-xl border border-slate-900/15 bg-white px-2.5 font-medium dark:border-white/15 dark:bg-[#0F172A]"
+                >
+                  <option value="any">Solo or Team</option>
+                  <option value="solo">Solo Friendly</option>
+                  <option value="team">Team Sprints</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="flex justify-between font-semibold text-slate-900/70 dark:text-[#94A3B8]">
+                  <span>Max Duration</span>
+                  <span className="font-mono-tabular">{maxDurationHrs}h</span>
+                </label>
+                <input
+                  type="range"
+                  min={2}
+                  max={48}
+                  step={2}
+                  value={maxDurationHrs}
+                  onChange={(e) => {
+                    play('slider');
+                    setMaxDurationHrs(Number(e.target.value));
+                  }}
+                  className="mt-2.5 w-full accent-[#0EA5E9]"
+                />
+              </div>
+
+              <div>
+                <label className="flex justify-between font-semibold text-slate-900/70 dark:text-[#94A3B8]">
+                  <span>Min Organiser Rating</span>
+                  <span className="font-mono-tabular">{minRating.toFixed(1)}★</span>
+                </label>
+                <input
+                  type="range"
+                  min={3.5}
+                  max={5.0}
+                  step={0.1}
+                  value={minRating}
+                  onChange={(e) => {
+                    play('slider');
+                    setMinRating(Number(e.target.value));
+                  }}
+                  className="mt-2.5 w-full accent-[#FACC15]"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-3 dark:border-white/10">
+              <label className="inline-flex items-center gap-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={certificateOnly}
+                  onChange={(e) => {
+                    play(e.target.checked ? 'toggleOn' : 'toggleOff');
+                    setCertificateOnly(e.target.checked);
+                  }}
+                  className="h-4 w-4 accent-[#2DD4BF]"
+                />
+                <span>Certificate / Verified Credentials only</span>
+              </label>
+
+              {onSavePreset && (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={presetName}
+                    onChange={(e) => setPresetName(e.target.value)}
+                    placeholder="Preset name..."
+                    className="min-h-[36px] rounded-xl border border-slate-900/15 bg-white px-3 text-xs dark:border-white/15 dark:bg-white/5"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveCurrentPreset}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl aurora-cta-bg px-3 text-xs font-semibold text-white"
+                  >
+                    <BookmarkPlus className="w-3.5 h-3.5" />
+                    <span>Save Preset</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Interest filter chips */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           <button
             type="button"
-            onClick={() => setSelectedInterest('All')}
+            onClick={() => {
+              play('tap');
+              setSelectedInterest('All');
+            }}
             className={`min-h-[38px] shrink-0 rounded-xl border px-3.5 text-xs font-semibold transition whitespace-nowrap ${
               selectedInterest === 'All'
                 ? 'border-transparent aurora-cta-bg text-white'
@@ -194,7 +516,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
               <button
                 key={cat.id}
                 type="button"
-                onClick={() => setSelectedInterest(active ? 'All' : cat.id)}
+                onClick={() => {
+                  play(active ? 'chipDeselect' : 'chipSelect');
+                  setSelectedInterest(active ? 'All' : cat.id);
+                }}
                 className={`min-h-[38px] inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition whitespace-nowrap ${
                   active
                     ? 'border-transparent text-white shadow-sm'
@@ -213,11 +538,14 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           })}
         </div>
 
-        {/* Secondary filter row */}
+        {/* Secondary filter row + Active filter chips */}
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <select
             value={selectedType}
-            onChange={(e) => setSelectedType(e.target.value as EventType | 'All')}
+            onChange={(e) => {
+              play('tap');
+              setSelectedType(e.target.value as EventType | 'All');
+            }}
             aria-label="Filter by event type"
             className="min-h-[38px] rounded-xl border border-slate-900/15 bg-white px-3 font-medium text-[#0F172A] dark:border-slate-700/90 dark:bg-[#0F172A] dark:text-[#F8FAFC]"
           >
@@ -231,7 +559,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setFreeOnly((v) => !v)}
+            onClick={() => {
+              play(!freeOnly ? 'toggleOn' : 'toggleOff');
+              setFreeOnly((v) => !v);
+            }}
             aria-pressed={freeOnly}
             className={`min-h-[38px] rounded-xl border px-3 font-medium transition ${
               freeOnly
@@ -244,7 +575,10 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setWeekendOnly((v) => !v)}
+            onClick={() => {
+              play(!weekendOnly ? 'toggleOn' : 'toggleOff');
+              setWeekendOnly((v) => !v);
+            }}
             aria-pressed={weekendOnly}
             className={`min-h-[38px] rounded-xl border px-3 font-medium transition ${
               weekendOnly
@@ -254,6 +588,17 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           >
             {t(language, 'thisWeekend')}
           </button>
+
+          {activeChipCount > 0 && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl px-2.5 text-rose-500 hover:bg-rose-500/10 font-semibold"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>Clear all</span>
+            </button>
+          )}
 
           <span className="ml-auto font-mono-tabular text-slate-900/60 dark:text-[#94A3B8]">
             {filtered.length} results
@@ -285,30 +630,65 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           onSelectOpportunity={onSelectOpportunity}
         />
       ) : (
-        <motion.div
-          layout={!reducedMotion}
-          className={
-            viewMode === 'grid'
-              ? 'grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3'
-              : 'flex flex-col gap-4'
-          }
+        <>
+          <motion.div
+            layout={!reducedMotion}
+            className={
+              viewMode === 'grid'
+                ? 'grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3'
+                : 'flex flex-col gap-4'
+            }
+          >
+            {displayed.map((m) => (
+              <OpportunityCard
+                key={m.opportunity.id}
+                match={m}
+                isSaved={savedSet.has(m.opportunity.id)}
+                isRegistered={regSet.has(m.opportunity.id)}
+                isCompared={cmpSet.has(m.opportunity.id)}
+                collectionBoards={collectionBoards}
+                onAddToBoard={onAddToBoard}
+                language={language}
+                layout={viewMode}
+                reducedMotion={reducedMotion}
+                onSelect={onSelectOpportunity}
+                onToggleSave={onToggleSave}
+                onToggleCompare={onToggleCompare}
+                onToast={onToast}
+              />
+            ))}
+          </motion.div>
+
+          {visibleCount < filtered.length && (
+            <div ref={loadMoreRef} className="flex justify-center pt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  play('tap');
+                  setVisibleCount((v) => Math.min(filtered.length, v + 6));
+                }}
+                className="min-h-[44px] rounded-xl border border-slate-200/90 bg-white/80 px-6 text-xs font-semibold text-[#0F172A] dark:border-white/15 dark:bg-white/5 dark:text-[#F8FAFC]"
+              >
+                Load more ({filtered.length - visibleCount} remaining)
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Back to Top Rocket */}
+      {showBackToTop && (
+        <button
+          type="button"
+          onClick={() => {
+            play('warp');
+            window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+          }}
+          aria-label="Back to top"
+          className="aurora-cta-bg fixed bottom-20 right-4 z-30 md:bottom-20 md:right-6 flex h-11 w-11 items-center justify-center rounded-full text-white shadow-xl hover:scale-105 transition"
         >
-          {filtered.map((m) => (
-            <OpportunityCard
-              key={m.opportunity.id}
-              match={m}
-              isSaved={savedSet.has(m.opportunity.id)}
-              isRegistered={regSet.has(m.opportunity.id)}
-              isCompared={cmpSet.has(m.opportunity.id)}
-              language={language}
-              layout={viewMode}
-              reducedMotion={reducedMotion}
-              onSelect={onSelectOpportunity}
-              onToggleSave={onToggleSave}
-              onToggleCompare={onToggleCompare}
-            />
-          ))}
-        </motion.div>
+          <Rocket className="w-4 h-4 -rotate-45" />
+        </button>
       )}
     </div>
   );

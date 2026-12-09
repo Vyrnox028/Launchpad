@@ -2,6 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { CATEGORY_MAP, CITIES } from '../data/categories';
+import { useSettings } from '../context/SettingsContext';
+import { useSound } from '../hooks/useSound';
 import { OpportunityMatch } from '../types/launchpad';
 
 interface MapViewProps {
@@ -15,6 +17,8 @@ export const MapView: React.FC<MapViewProps> = ({
   selectedCity,
   onSelectOpportunity,
 }) => {
+  const { themeDef, settings } = useSettings();
+  const { play } = useSound();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
@@ -44,6 +48,17 @@ export const MapView: React.FC<MapViewProps> = ({
     };
   }, []);
 
+  // Apply theme-specific filter onto map tile pane
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const tilePane = container.querySelector('.leaflet-tile-pane') as HTMLElement | null;
+    if (tilePane) {
+      tilePane.style.filter = themeDef.mapTileFilter;
+      tilePane.style.transition = 'filter 0.35s ease';
+    }
+  }, [themeDef]);
+
   useEffect(() => {
     const map = mapRef.current;
     const group = layerGroupRef.current;
@@ -51,16 +66,16 @@ export const MapView: React.FC<MapViewProps> = ({
 
     group.clearLayers();
 
-    // Cluster visual count per city + individual venue pins
     const cityCounts = new Map<string, number>();
     matches.forEach((m) => {
       cityCounts.set(m.opportunity.city, (cityCounts.get(m.opportunity.city) || 0) + 1);
     });
 
+    const accent = settings.appearance.accentColor || themeDef.defaultAccent;
+
     matches.forEach((m, index) => {
       const { opportunity, score } = m;
       const cat = CATEGORY_MAP[opportunity.category];
-      // Slight deterministic offset so overlapping city markers stay tappable
       const offsetLat = ((index % 5) - 2) * 0.008;
       const offsetLng = (((index * 3) % 5) - 2) * 0.008;
 
@@ -102,7 +117,7 @@ export const MapView: React.FC<MapViewProps> = ({
       const meta = document.createElement('div');
       meta.style.fontSize = '11px';
       meta.style.fontWeight = '600';
-      meta.style.color = '#7C3AED';
+      meta.style.color = accent;
       meta.textContent = `${opportunity.category} · ${score}% match · ${cityCounts.get(opportunity.city) || 1} in ${opportunity.city}`;
 
       const titleEl = document.createElement('div');
@@ -130,8 +145,11 @@ export const MapView: React.FC<MapViewProps> = ({
       btn.style.color = '#ffffff';
       btn.style.fontSize = '12px';
       btn.style.fontWeight = '600';
-      btn.style.background = 'linear-gradient(120deg, #7C3AED, #EC4899)';
-      btn.onclick = () => onSelectOpportunity(opportunity.id);
+      btn.style.background = `linear-gradient(120deg, ${accent}, ${themeDef.accentSecondary})`;
+      btn.onclick = () => {
+        play('cardOpen');
+        onSelectOpportunity(opportunity.id);
+      };
 
       popupEl.appendChild(meta);
       popupEl.appendChild(titleEl);
@@ -139,6 +157,7 @@ export const MapView: React.FC<MapViewProps> = ({
       popupEl.appendChild(btn);
 
       marker.bindPopup(popupEl);
+      marker.on('click', () => play('tap'));
       marker.addTo(group);
     });
 
@@ -150,13 +169,14 @@ export const MapView: React.FC<MapViewProps> = ({
     } else if (matches.length > 0) {
       map.flyTo([20.5937, 78.9629], 4, { duration: 0.7 });
     }
-  }, [matches, selectedCity, onSelectOpportunity]);
+  }, [matches, selectedCity, onSelectOpportunity, settings.appearance.accentColor, themeDef, play]);
 
   return (
     <div className="glass-surface overflow-hidden rounded-3xl border border-slate-200/90 bg-white/80 shadow-lg dark:border-slate-800/90 dark:bg-slate-900/70">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/90 px-4 py-3 text-xs dark:border-slate-800/90">
         <span className="font-medium text-[#0F172A] dark:text-[#F8FAFC]">
           Showing <span className="font-mono-tabular font-bold">{matches.length}</span> mapped opportunities
+          <span className="ml-2 opacity-60">({themeDef.name} map)</span>
         </span>
         <span className="text-slate-900/65 dark:text-[#94A3B8]">
           Tap any category pin for match score and details
