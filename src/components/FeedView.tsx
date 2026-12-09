@@ -1,0 +1,782 @@
+import React, { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
+import {
+  ArrowRight,
+  BadgeCheck,
+  Bookmark,
+  Check,
+  Clock,
+  Coins,
+  Flame,
+  HelpCircle,
+  Lock,
+  Radar,
+  RefreshCw,
+  Shuffle,
+  Sparkles,
+  TrendingUp,
+  Users,
+  Zap,
+} from 'lucide-react';
+import { CATEGORY_MAP } from '../data/categories';
+import { t } from '../i18n/translations';
+import {
+  InterestCategory,
+  LanguageCode,
+  OpportunityMatch,
+  PerkId,
+  UserProfile,
+} from '../types/launchpad';
+import { formatDeadlineCountdown, isPostedToday, isThisWeekend } from '../utils/matching';
+import { CategoryIcon } from './CategoryIcon';
+import { MatchRing } from './MatchRing';
+import { OpportunityCard } from './OpportunityCard';
+
+interface FeedViewProps {
+  profile: UserProfile;
+  matches: OpportunityMatch[];
+  savedIds: string[];
+  registeredIds: string[];
+  compareIds: string[];
+  language: LanguageCode;
+  reducedMotion: boolean;
+  onSelectOpportunity: (id: string) => void;
+  onToggleSave: (id: string) => void;
+  onToggleCompare: (id: string) => void;
+  onDismiss: (id: string) => void;
+  onSurpriseMe: () => void;
+  onOpenHowItWorks: () => void;
+  onOpenExplore: () => void;
+  onOpenPerks: () => void;
+  onClaimDailyCheckIn: () => void;
+  onRedeemPerk: (perkId: PerkId) => void;
+}
+
+type HomeQuickFilter = 'all' | 'top90' | 'weekend' | 'free' | InterestCategory;
+
+export const FeedView: React.FC<FeedViewProps> = ({
+  profile,
+  matches,
+  savedIds,
+  registeredIds,
+  compareIds,
+  language,
+  reducedMotion,
+  onSelectOpportunity,
+  onToggleSave,
+  onToggleCompare,
+  onDismiss,
+  onSurpriseMe,
+  onOpenHowItWorks,
+  onOpenExplore,
+  onOpenPerks,
+  onClaimDailyCheckIn,
+  onRedeemPerk,
+}) => {
+  const [quickFilter, setQuickFilter] = useState<HomeQuickFilter>('all');
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    window.setTimeout(() => setRefreshing(false), 500);
+  };
+
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const claimedToday = profile.lastCheckInDate === todayKey;
+  const level = Math.floor(profile.points / 100) + 1;
+  const levelPct = profile.points % 100;
+  const radarUnlocked = profile.redeemedPerks.includes('radar-boost');
+
+  const savedSet = useMemo(() => new Set(savedIds), [savedIds]);
+  const regSet = useMemo(() => new Set(registeredIds), [registeredIds]);
+  const cmpSet = useMemo(() => new Set(compareIds), [compareIds]);
+
+  const cityMatchCount = useMemo(
+    () =>
+      matches.filter((m) => m.opportunity.city.toLowerCase() === profile.city.toLowerCase()).length,
+    [matches, profile.city]
+  );
+
+  const closingSoon = useMemo(() => {
+    return [...matches]
+      .sort(
+        (a, b) =>
+          new Date(a.opportunity.deadlineISO).getTime() -
+          new Date(b.opportunity.deadlineISO).getTime()
+      )
+      .slice(0, 4);
+  }, [matches]);
+
+  const urgentCount = useMemo(() => {
+    return matches.filter((m) => formatDeadlineCountdown(m.opportunity.deadlineISO).urgent).length;
+  }, [matches]);
+
+  const trendingInCity = useMemo(() => {
+    const cityMatches = matches.filter(
+      (m) => m.opportunity.city.toLowerCase() === profile.city.toLowerCase()
+    );
+    const pool =
+      cityMatches.length >= 2 ? cityMatches : matches.filter((m) => m.opportunity.trending);
+    return pool.slice(0, 6);
+  }, [matches, profile.city]);
+
+  const newToday = useMemo(() => {
+    return matches.filter((m) => isPostedToday(m.opportunity.postedAtISO)).slice(0, 4);
+  }, [matches]);
+
+  // Hidden-Gem / Skill-Stretch picks unlocked by Super-Match Radar (40 pts)
+  const radarGems = useMemo(() => {
+    return matches
+      .filter((m) => m.missingSkills.length === 1 && m.score >= 70)
+      .slice(0, 3);
+  }, [matches]);
+
+  const filteredMatches = useMemo(() => {
+    if (quickFilter === 'all') return matches;
+    if (quickFilter === 'top90') return matches.filter((m) => m.score >= 85);
+    if (quickFilter === 'weekend') return matches.filter((m) => isThisWeekend(m.opportunity.dateISO));
+    if (quickFilter === 'free') return matches.filter((m) => m.opportunity.isFree);
+    return matches.filter((m) => m.opportunity.category === quickFilter);
+  }, [matches, quickFilter]);
+
+  const spotlight = filteredMatches[0] || null;
+  const mainFeed = useMemo(() => {
+    const rest = spotlight ? filteredMatches.slice(1) : filteredMatches;
+    return rest.slice(0, 12);
+  }, [filteredMatches, spotlight]);
+
+  const topScore = matches[0]?.score ?? 0;
+
+  return (
+    <div className="space-y-8 pb-8">
+      {/* 1. Mission Control Hero Card */}
+      <section className="glass-surface relative overflow-hidden rounded-3xl border border-slate-200/90 bg-white/85 p-5 sm:p-7 shadow-sm backdrop-blur-xl dark:border-slate-800/90 dark:bg-slate-900/70">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+          <div className="space-y-3 max-w-2xl">
+            <div className="flex flex-wrap items-center gap-3 text-xs font-medium text-slate-900/70 dark:text-[#94A3B8]">
+              <span className="inline-flex items-center gap-1 font-semibold text-[#F97316]">
+                <Flame className="w-3.5 h-3.5" />
+                <span className="font-mono-tabular">{profile.streakDays}d</span> streak
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono-tabular font-semibold text-[#0D9488] dark:text-[#2DD4BF]">
+                Level {level} Explorer
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{profile.city}</span>
+            </div>
+
+            <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#0F172A] dark:text-[#F8FAFC] [text-wrap:balance]">
+              {t(language, 'heroReadyPrefix')}{' '}
+              <span className="aurora-gradient-text">{profile.name}?</span>
+            </h1>
+
+            <p className="text-sm text-slate-900/75 dark:text-[#94A3B8]">
+              Calibrated for{' '}
+              <span className="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                {profile.interests.slice(0, 4).join(' · ') || 'Tech · Design'}
+              </span>
+              {profile.skills.length > 0 && (
+                <>
+                  {' '}
+                  · {profile.skills.length} skills active
+                </>
+              )}
+            </p>
+
+            {/* Level progress + Points utility bar */}
+            <div className="max-w-md pt-1 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-mono-tabular text-slate-900/65 dark:text-[#94A3B8]">
+                <span>{levelPct}/100 XP to Level {level + 1}</span>
+                <span className="font-semibold text-[#CA8A04] dark:text-[#FACC15]">
+                  {profile.points} Launch Points
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/10">
+                <div
+                  className="aurora-cta-bg h-full rounded-full transition-all duration-500"
+                  style={{ width: `${levelPct}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Hero Action Buttons */}
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              disabled={claimedToday}
+              onClick={onClaimDailyCheckIn}
+              className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold transition whitespace-nowrap ${
+                claimedToday
+                  ? 'border border-[#2DD4BF]/40 bg-[#2DD4BF]/10 text-[#0D9488] dark:text-[#2DD4BF]'
+                  : 'aurora-cta-bg text-white shadow-md shadow-[#0EA5E9]/20 hover:brightness-110'
+              }`}
+            >
+              {claimedToday ? <Check className="w-3.5 h-3.5" /> : <Zap className="w-3.5 h-3.5" />}
+              <span>{claimedToday ? 'Checked in (+15)' : 'Daily Check-in +15 pts'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenPerks}
+              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-[#FACC15]/40 bg-[#FACC15]/10 px-3.5 text-xs font-semibold text-[#A16207] dark:text-[#FACC15] hover:bg-[#FACC15]/20 transition whitespace-nowrap"
+            >
+              <Coins className="w-3.5 h-3.5" />
+              <span className="font-mono-tabular">Perks ({profile.points} pts)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onSurpriseMe}
+              className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-slate-900/15 bg-white/80 px-3.5 text-xs font-semibold text-[#0F172A] transition hover:bg-white dark:border-slate-700/90 dark:bg-slate-900/70 dark:text-[#F8FAFC] whitespace-nowrap"
+            >
+              <Shuffle className="w-3.5 h-3.5 text-[#EC4899]" />
+              <span>{t(language, 'surpriseMe')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleRefresh}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-900/15 bg-white/80 text-[#0F172A] transition hover:bg-white dark:border-slate-700/90 dark:bg-slate-900/70 dark:text-[#F8FAFC]"
+              aria-label="Refresh feed"
+              title="Refresh matches"
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenHowItWorks}
+              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-900/15 bg-white/80 text-[#0F172A] transition hover:bg-white dark:border-slate-700/90 dark:bg-slate-900/70 dark:text-[#F8FAFC]"
+              aria-label={t(language, 'howItWorks')}
+              title={t(language, 'howItWorks')}
+            >
+              <HelpCircle className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* 4-column Launch Snapshot Strip */}
+        <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3 border-t border-slate-200/90 pt-4 dark:border-slate-800/90">
+          <div>
+            <div className="text-[11px] font-medium text-slate-900/60 dark:text-[#94A3B8]">
+              Peak Match
+            </div>
+            <div className="mt-0.5 font-display font-mono-tabular text-xl font-bold text-[#0D9488] dark:text-[#2DD4BF]">
+              {topScore}%
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] font-medium text-slate-900/60 dark:text-[#94A3B8]">
+              In {profile.city}
+            </div>
+            <div className="mt-0.5 font-display font-mono-tabular text-xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+              {cityMatchCount}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] font-medium text-slate-900/60 dark:text-[#94A3B8]">
+              Closing Soon
+            </div>
+            <div className="mt-0.5 font-display font-mono-tabular text-xl font-bold text-[#F97316]">
+              {urgentCount}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] font-medium text-slate-900/60 dark:text-[#94A3B8]">
+              Priority Passes
+            </div>
+            <div className="mt-0.5 font-display font-mono-tabular text-xl font-bold text-[#CA8A04] dark:text-[#FACC15]">
+              {profile.priorityPassBalance}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Quick-Filter Strip directly on Home */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        {(
+          [
+            { id: 'all', label: 'All Matches' },
+            { id: 'top90', label: '85%+ Top Fit' },
+            { id: 'weekend', label: t(language, 'thisWeekend') },
+            { id: 'free', label: 'Free Entry' },
+          ] as { id: HomeQuickFilter; label: string }[]
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setQuickFilter(item.id)}
+            className={`min-h-[40px] shrink-0 rounded-xl border px-3.5 text-xs font-semibold transition whitespace-nowrap ${
+              quickFilter === item.id
+                ? 'border-transparent aurora-cta-bg text-white shadow-sm'
+                : 'border-slate-200/90 bg-white/80 text-[#0F172A] hover:bg-white dark:border-slate-800/90 dark:bg-slate-900/60 dark:text-[#94A3B8]'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+        {profile.interests.slice(0, 4).map((cat) => {
+          const active = quickFilter === cat;
+          const catMeta = CATEGORY_MAP[cat];
+          return (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setQuickFilter(active ? 'all' : cat)}
+              className={`min-h-[40px] inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition whitespace-nowrap ${
+                active
+                  ? 'border-transparent text-white shadow-sm'
+                  : 'border-slate-200/90 bg-white/80 text-[#0F172A] hover:bg-white dark:border-slate-800/90 dark:bg-slate-900/60 dark:text-slate-200'
+              }`}
+              style={
+                active
+                  ? { background: `linear-gradient(135deg, ${catMeta.gradientFrom}, ${catMeta.gradientTo})` }
+                  : undefined
+              }
+            >
+              <CategoryIcon category={cat} className="w-3.5 h-3.5" />
+              <span>{language === 'hi' ? catMeta.labelHi : cat}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Skeleton loading state during refresh */}
+      {refreshing ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="aurora-shimmer h-72 rounded-2xl border border-slate-200/90 bg-white/60 dark:border-slate-800/90 dark:bg-slate-900/60"
+            />
+          ))}
+        </div>
+      ) : (
+        <>
+          {/* 3. Featured #1 Top Match Spotlight */}
+          {spotlight && (
+            <section aria-labelledby="spotlight-heading">
+              <div className="mb-3 flex items-center justify-between">
+                <h2
+                  id="spotlight-heading"
+                  className="flex items-center gap-2 font-display text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]"
+                >
+                  <Sparkles className="w-4 h-4 text-[#2DD4BF]" />
+                  <span>Top Match Spotlight</span>
+                </h2>
+              </div>
+
+              {(() => {
+                const opp = spotlight.opportunity;
+                const cat = CATEGORY_MAP[opp.category];
+                const cd = formatDeadlineCountdown(opp.deadlineISO);
+                const spotsLeft = Math.max(0, opp.totalSpots - opp.registeredCount);
+                const isSaved = savedSet.has(opp.id);
+                const isRegistered = regSet.has(opp.id);
+
+                return (
+                  <div className="glass-surface overflow-hidden rounded-3xl border border-slate-200/90 bg-white/90 shadow-md backdrop-blur-xl dark:border-slate-700/80 dark:bg-slate-900/75 grid grid-cols-1 lg:grid-cols-12 items-stretch">
+                    {/* Left Visual Panel */}
+                    <button
+                      type="button"
+                      onClick={() => onSelectOpportunity(opp.id)}
+                      className="lg:col-span-5 relative flex min-h-[210px] flex-col justify-between p-6 text-left text-white overflow-hidden"
+                      style={{
+                        background: `linear-gradient(135deg, ${cat.gradientFrom} 0%, ${cat.gradientTo} 100%)`,
+                      }}
+                    >
+                      <svg
+                        className="absolute inset-0 h-full w-full opacity-25 mix-blend-overlay"
+                        viewBox="0 0 360 220"
+                        fill="none"
+                        aria-hidden="true"
+                      >
+                        <circle cx="300" cy="40" r="90" stroke="white" strokeWidth="1.5" />
+                        <circle cx="300" cy="40" r="56" stroke="white" strokeWidth="1" strokeDasharray="5 5" />
+                        <path d="M-20 180 Q 110 70 240 160 T 380 80" stroke="white" strokeWidth="1.5" />
+                      </svg>
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#070B14]/85 via-[#070B14]/25 to-transparent" />
+
+                      <div className="relative z-10 flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/95">
+                          <CategoryIcon category={opp.category} className="w-4 h-4" />
+                          <span>{opp.category}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="capitalize">{opp.eventType}</span>
+                        </span>
+                        <span className="font-mono-tabular text-xs font-semibold text-[#FACC15]">
+                          {cd.label}
+                        </span>
+                      </div>
+
+                      <div className="relative z-10 flex items-end justify-between gap-4 pt-8">
+                        <div>
+                          <div className="text-xs text-white/80">
+                            {opp.city} · {opp.mode} · {opp.priceLabel}
+                          </div>
+                          <div className="mt-1 inline-flex items-center gap-1.5 font-mono-tabular text-xs font-semibold text-[#2DD4BF]">
+                            <Users className="w-3.5 h-3.5" />
+                            <span>
+                              {opp.registeredCount} joined · {spotsLeft} spots left
+                            </span>
+                          </div>
+                        </div>
+                        <div className="rounded-2xl bg-black/35 p-1.5 backdrop-blur-md">
+                          <MatchRing score={spotlight.score} size={56} reducedMotion={reducedMotion} />
+                        </div>
+                      </div>
+                    </button>
+
+                    {/* Right Details & Actions */}
+                    <div className="lg:col-span-7 flex flex-col justify-between p-5 sm:p-6 gap-4">
+                      <div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-900/70 dark:text-[#94A3B8]">
+                          <span className="inline-flex items-center gap-1.5 font-medium text-[#0F172A] dark:text-slate-200">
+                            {opp.organiser.name}
+                            {opp.organiser.verified && (
+                              <span className="inline-flex items-center gap-1 text-[#0D9488] dark:text-[#2DD4BF] font-semibold">
+                                <BadgeCheck className="w-3.5 h-3.5" />
+                                Verified
+                              </span>
+                            )}
+                          </span>
+                          <span className="font-semibold text-[#0284C7] dark:text-[#38BDF8]">
+                            {spotlight.whyMatches}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => onSelectOpportunity(opp.id)}
+                          className="mt-2 text-left"
+                        >
+                          <h3 className="font-display text-xl sm:text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC] hover:text-[#0284C7] dark:hover:text-[#38BDF8] transition-colors">
+                            {opp.title}
+                          </h3>
+                        </button>
+
+                        <p className="mt-2 text-sm leading-relaxed text-slate-900/75 dark:text-slate-300">
+                          {opp.description}
+                        </p>
+
+                        {/* Transparent 4-part score bars */}
+                        <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px] font-mono-tabular">
+                          <div className="rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.04] p-2.5">
+                            <div className="text-slate-900/60 dark:text-[#94A3B8]">Interests</div>
+                            <div className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                              {spotlight.breakdown.interests}/40
+                            </div>
+                          </div>
+                          <div className="rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.04] p-2.5">
+                            <div className="text-slate-900/60 dark:text-[#94A3B8]">Skills</div>
+                            <div className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                              {spotlight.breakdown.skills}/30
+                            </div>
+                          </div>
+                          <div className="rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.04] p-2.5">
+                            <div className="text-slate-900/60 dark:text-[#94A3B8]">City</div>
+                            <div className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                              {spotlight.breakdown.city}/15
+                            </div>
+                          </div>
+                          <div className="rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.04] p-2.5">
+                            <div className="text-slate-900/60 dark:text-[#94A3B8]">Prefs</div>
+                            <div className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                              {spotlight.breakdown.preferences}/15
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/90 pt-4 dark:border-slate-800/90">
+                        <div className="text-xs text-slate-900/70 dark:text-[#94A3B8]">
+                          Skills fit:{' '}
+                          <span className="font-mono-tabular font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                            {spotlight.matchedSkills.length}/{opp.requiredSkills.length || 1}
+                          </span>
+                          {spotlight.missingSkills.length > 0 && (
+                            <> · Learn {spotlight.missingSkills[0]}</>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onToggleSave(opp.id)}
+                            className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition ${
+                              isSaved
+                                ? 'border-[#FACC15] bg-[#FACC15]/15 text-[#CA8A04] dark:text-[#FACC15]'
+                                : 'border-slate-900/15 bg-white text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]'
+                            }`}
+                          >
+                            <Bookmark className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />
+                            <span>{isSaved ? t(language, 'saved') : t(language, 'save')}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => onSelectOpportunity(opp.id)}
+                            className="aurora-cta-bg min-h-[44px] inline-flex items-center gap-1.5 rounded-xl px-5 text-xs font-semibold text-white shadow-md hover:brightness-110 whitespace-nowrap"
+                          >
+                            <span>
+                              {isRegistered ? 'View Pass & Details' : t(language, 'participate')}
+                            </span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+            </section>
+          )}
+
+          {/* 4. Super-Match Radar (Powered by Launch Points!) */}
+          <section aria-labelledby="radar-heading">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2
+                id="radar-heading"
+                className="flex items-center gap-2 font-display text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]"
+              >
+                <Radar className="w-4 h-4 text-[#22D3EE]" />
+                <span>Super-Match Radar · Skill-Stretch Gems</span>
+              </h2>
+              {radarUnlocked && (
+                <span className="text-xs font-semibold text-[#0D9488] dark:text-[#2DD4BF]">
+                  Unlocked via Launch Points
+                </span>
+              )}
+            </div>
+
+            {radarUnlocked ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {radarGems.map((m) => (
+                  <button
+                    key={m.opportunity.id}
+                    type="button"
+                    onClick={() => onSelectOpportunity(m.opportunity.id)}
+                    className="glass-surface rounded-2xl border border-[#22D3EE]/30 bg-white/85 p-4 text-left transition hover:border-[#22D3EE] dark:bg-slate-900/70"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-[#0284C7] dark:text-[#38BDF8]">
+                        {m.opportunity.category} · {m.opportunity.city}
+                      </span>
+                      <span className="font-mono-tabular font-bold text-[#2DD4BF]">{m.score}%</span>
+                    </div>
+                    <h3 className="mt-1.5 font-display text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC] line-clamp-2">
+                      {m.opportunity.title}
+                    </h3>
+                    <p className="mt-1.5 text-xs text-[#A16207] dark:text-[#FACC15]">
+                      1 skill away: learn {m.missingSkills[0]} to hit 95%+ fit
+                    </p>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="glass-surface flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-slate-200/90 bg-white/80 p-4 sm:p-5 dark:border-slate-800/90 dark:bg-slate-900/60">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#22D3EE]/15 text-[#0891B2] dark:text-[#22D3EE]">
+                    <Lock className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="font-display text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                      Unlock high-growth opportunities 1 skill away from your ideal fit
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-900/70 dark:text-[#94A3B8]">
+                      Redeem 40 Launch Points to reveal your personal Skill-Stretch Radar on Home.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={profile.points < 40}
+                  onClick={() => onRedeemPerk('radar-boost')}
+                  className="aurora-cta-bg min-h-[42px] shrink-0 rounded-xl px-4 text-xs font-semibold text-white shadow-sm disabled:opacity-45 whitespace-nowrap"
+                >
+                  {profile.points >= 40 ? 'Unlock Radar (40 pts)' : `Need ${40 - profile.points} pts`}
+                </button>
+              </div>
+            )}
+          </section>
+
+          {/* 5. Closing Soon Strip */}
+          <section aria-labelledby="closing-soon-heading">
+            <div className="mb-3 flex items-center justify-between">
+              <h2
+                id="closing-soon-heading"
+                className="flex items-center gap-2 font-display text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]"
+              >
+                <Clock className="w-4 h-4 text-[#F97316]" />
+                <span>{t(language, 'closingSoon')}</span>
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {closingSoon.map((m) => {
+                const cd = formatDeadlineCountdown(m.opportunity.deadlineISO);
+                const left = Math.max(0, m.opportunity.totalSpots - m.opportunity.registeredCount);
+                const cat = CATEGORY_MAP[m.opportunity.category];
+                return (
+                  <button
+                    key={m.opportunity.id}
+                    type="button"
+                    onClick={() => onSelectOpportunity(m.opportunity.id)}
+                    className="glass-surface flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white/85 p-4 text-left transition hover:border-[#F97316]/50 dark:border-slate-800/90 dark:bg-slate-900/70"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold" style={{ color: cat.accentHex }}>
+                          {m.opportunity.category}
+                        </span>
+                        <span className="font-mono-tabular font-semibold text-[#F97316]">
+                          {cd.label}
+                        </span>
+                      </div>
+                      <h3 className="mt-1.5 font-display text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC] line-clamp-2">
+                        {m.opportunity.title}
+                      </h3>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between text-xs text-slate-900/65 dark:text-[#94A3B8]">
+                      <span>{m.opportunity.city}</span>
+                      <span className="font-mono-tabular">{left} left</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* 6. Trending in Your City Carousel */}
+          <section aria-labelledby="trending-heading">
+            <div className="mb-3 flex items-center justify-between">
+              <h2
+                id="trending-heading"
+                className="flex items-center gap-2 font-display text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]"
+              >
+                <TrendingUp className="w-4 h-4 text-[#2DD4BF]" />
+                <span>
+                  {t(language, 'trendingInCity')} {profile.city}
+                </span>
+              </h2>
+              <button
+                type="button"
+                onClick={onOpenExplore}
+                className="text-xs font-semibold text-[#0284C7] dark:text-[#38BDF8] hover:underline"
+              >
+                Explore all
+              </button>
+            </div>
+
+            <div className="flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory">
+              {trendingInCity.map((m) => (
+                <div key={m.opportunity.id} className="w-[300px] sm:w-[340px] shrink-0 snap-start">
+                  <OpportunityCard
+                    match={m}
+                    isSaved={savedSet.has(m.opportunity.id)}
+                    isRegistered={regSet.has(m.opportunity.id)}
+                    isCompared={cmpSet.has(m.opportunity.id)}
+                    language={language}
+                    reducedMotion={reducedMotion}
+                    onSelect={onSelectOpportunity}
+                    onToggleSave={onToggleSave}
+                    onToggleCompare={onToggleCompare}
+                  />
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 7. New Today Row */}
+          {newToday.length > 0 && (
+            <section aria-labelledby="new-today-heading">
+              <h2
+                id="new-today-heading"
+                className="mb-3 flex items-center gap-2 font-display text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]"
+              >
+                <Sparkles className="w-4 h-4 text-[#EC4899]" />
+                <span>{t(language, 'newToday')}</span>
+              </h2>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {newToday.map((m) => (
+                  <button
+                    key={m.opportunity.id}
+                    type="button"
+                    onClick={() => onSelectOpportunity(m.opportunity.id)}
+                    className="glass-surface flex items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white/80 p-3.5 text-left transition hover:border-[#22D3EE]/50 dark:border-slate-800/90 dark:bg-slate-900/60"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-medium text-[#EC4899]">
+                        {m.opportunity.category} · {m.opportunity.city}
+                      </div>
+                      <div className="mt-0.5 truncate font-display text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                        {m.opportunity.title}
+                      </div>
+                    </div>
+                    <span className="font-mono-tabular text-xs font-bold text-[#0D9488] dark:text-[#2DD4BF] shrink-0">
+                      {m.score}%
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* 8. Main Personalized Feed */}
+          <section aria-labelledby="for-you-heading">
+            <div className="mb-3 flex items-center justify-between">
+              <h2
+                id="for-you-heading"
+                className="font-display text-xl font-bold text-[#0F172A] dark:text-[#F8FAFC]"
+              >
+                {t(language, 'forYouFeed')}
+              </h2>
+              <span className="text-xs text-slate-900/60 dark:text-[#94A3B8] sm:hidden">
+                Swipe card right to save
+              </span>
+            </div>
+
+            {filteredMatches.length === 0 ? (
+              <div className="glass-surface rounded-2xl border border-slate-200/90 bg-white/80 p-8 text-center dark:border-slate-800/90 dark:bg-slate-900/60">
+                <p className="font-display text-base font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                  {t(language, 'emptyTitle')}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setQuickFilter('all')}
+                  className="mt-3 rounded-xl aurora-cta-bg px-4 py-2 text-xs font-semibold text-white"
+                >
+                  {t(language, 'resetFilters')}
+                </button>
+              </div>
+            ) : (
+              <motion.div
+                layout={!reducedMotion}
+                className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3"
+              >
+                {mainFeed.map((m) => (
+                  <OpportunityCard
+                    key={m.opportunity.id}
+                    match={m}
+                    isSaved={savedSet.has(m.opportunity.id)}
+                    isRegistered={regSet.has(m.opportunity.id)}
+                    isCompared={cmpSet.has(m.opportunity.id)}
+                    language={language}
+                    enableSwipe={true}
+                    reducedMotion={reducedMotion}
+                    onSelect={onSelectOpportunity}
+                    onToggleSave={onToggleSave}
+                    onToggleCompare={onToggleCompare}
+                    onDismiss={onDismiss}
+                  />
+                ))}
+              </motion.div>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  );
+};
