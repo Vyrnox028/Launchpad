@@ -1,29 +1,65 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
+import {
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import {
   AlertTriangle,
   BadgeCheck,
   CheckCircle2,
   Clock,
+  DollarSign,
   KeyRound,
   Lock,
   Megaphone,
+  Save,
   Shield,
   ShieldAlert,
   Sliders,
+  Sparkles,
   Terminal,
-  Trash2,
+  TrendingUp,
   Users,
+  Wallet,
   XCircle,
 } from 'lucide-react';
+import { formatCurrencyAmount } from '../data/earningData';
 import { useSound } from '../hooks/useSound';
-import { Opportunity, UserProfile, UserRank } from '../types/launchpad';
+import {
+  AdminPlanConfig,
+  AdminPromotionItem,
+  AdminRevenueState,
+  CurrencyCode,
+  Opportunity,
+  OrganiserPlanTier,
+  UserProfile,
+  UserRank,
+} from '../types/launchpad';
 import { getUserRank } from '../utils/matching';
 import { BrandMark } from './BrandMark';
 
 interface AdminPortalPageProps {
   profile: UserProfile;
   opportunities: Opportunity[];
+  adminRevenue: AdminRevenueState;
+  currency: CurrencyCode;
+  onChangeCurrency: (currency: CurrencyCode) => void;
+  onUpdateAdminPlan: (
+    planId: OrganiserPlanTier,
+    patch: { priceInr: number; features: string[]; subscribers: number }
+  ) => void;
+  onUpdateAdminPromotion: (
+    promoId: string,
+    patch: { status?: AdminPromotionItem['status']; priceInr?: number; scheduledDate?: string }
+  ) => void;
+  onModeratePayout: (payoutId: string, status: 'approved' | 'rejected') => void;
   onUpdateOpportunityStatus: (id: string, status: 'approved' | 'rejected') => void;
   onVerifyOrganiser: (organiserId: string) => void;
   onBroadcastAnnouncement: (title: string, body: string) => void;
@@ -34,6 +70,12 @@ interface AdminPortalPageProps {
 export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   profile,
   opportunities,
+  adminRevenue,
+  currency,
+  onChangeCurrency,
+  onUpdateAdminPlan,
+  onUpdateAdminPromotion,
+  onModeratePayout,
   onUpdateOpportunityStatus,
   onVerifyOrganiser,
   onBroadcastAnnouncement,
@@ -49,8 +91,63 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
 
   const [tab, setTab] = useState<
-    'overview' | 'listings' | 'organisers' | 'users' | 'reports' | 'announcements' | 'controls' | 'logs'
+    | 'overview'
+    | 'revenue'
+    | 'listings'
+    | 'organisers'
+    | 'users'
+    | 'reports'
+    | 'announcements'
+    | 'controls'
+    | 'logs'
   >('overview');
+
+  // Local editable drafts for Admin Plans & Promotions
+  const [planDrafts, setPlanDrafts] = useState<Record<OrganiserPlanTier, { priceInr: number; featuresText: string; subscribers: number }>>(() => {
+    const map = {} as Record<OrganiserPlanTier, { priceInr: number; featuresText: string; subscribers: number }>;
+    adminRevenue.plans.forEach((pl: AdminPlanConfig) => {
+      map[pl.id] = {
+        priceInr: pl.priceInr,
+        featuresText: pl.features.join('\n'),
+        subscribers: pl.subscribers,
+      };
+    });
+    return map;
+  });
+
+  const [promoDrafts, setPromoDrafts] = useState<Record<string, { priceInr: number; scheduledDate: string }>>(() => {
+    const map: Record<string, { priceInr: number; scheduledDate: string }> = {};
+    adminRevenue.promotions.forEach((pr) => {
+      map[pr.id] = { priceInr: pr.priceInr, scheduledDate: pr.scheduledDate };
+    });
+    return map;
+  });
+
+  const revenueStats = useMemo(() => {
+    const series = adminRevenue.monthlySeries;
+    const totalEarnings = series.reduce((a, m) => a + m.total, 0);
+    const totalSubs = series.reduce((a, m) => a + m.subscriptions, 0);
+    const totalPromoted = series.reduce((a, m) => a + m.promoted, 0);
+    const totalVerification = series.reduce((a, m) => a + m.verification, 0);
+    const totalCommission = series.reduce((a, m) => a + m.commission, 0);
+    const activeMrr = adminRevenue.plans.reduce((a, p) => a + p.priceInr * p.subscribers, 0);
+    const approvedPayouts = adminRevenue.payouts
+      .filter((p) => p.status === 'approved')
+      .reduce((a, p) => a + p.amountInr, 0);
+    const pendingPayouts = adminRevenue.payouts
+      .filter((p) => p.status === 'pending')
+      .reduce((a, p) => a + p.amountInr, 0);
+    return {
+      totalEarnings,
+      totalSubs,
+      totalPromoted,
+      totalVerification,
+      totalCommission,
+      activeMrr,
+      approvedPayouts,
+      pendingPayouts,
+    };
+  }, [adminRevenue]);
 
   // Advanced controls state
   const [maintenanceMode, setMaintenanceMode] = useState(false);
@@ -192,6 +289,7 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
       <div className="border-b border-white/10 bg-slate-900/40 px-6 flex items-center gap-2 overflow-x-auto">
         {[
           { id: 'overview', label: 'Overview & Stats', icon: <Shield className="w-4 h-4" /> },
+          { id: 'revenue', label: 'Revenue', icon: <DollarSign className="w-4 h-4 text-emerald-400" /> },
           { id: 'listings', label: 'Listing Moderation', icon: <Clock className="w-4 h-4" /> },
           { id: 'organisers', label: 'Organiser Verification', icon: <BadgeCheck className="w-4 h-4" /> },
           { id: 'users', label: 'User Management & Ranks', icon: <Users className="w-4 h-4" /> },
@@ -245,6 +343,569 @@ export const AdminPortalPage: React.FC<AdminPortalPageProps> = ({
                   {maintenanceMode ? 'Maintenance' : 'Optimal'}
                 </div>
                 <p className="text-xs text-slate-400">Zero data packet loss</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'revenue' && (
+          <div className="space-y-8">
+            {/* Revenue Header & Currency Switcher */}
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="font-display text-xl font-bold text-white flex items-center gap-2">
+                  <TrendingUp className="w-5 h-5 text-emerald-400" />
+                  <span>Platform Revenue & Treasury</span>
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Admin-only financial overview, plan benchmarks, sponsored promotions, and payout settlements.
+                </p>
+              </div>
+
+              <div className="inline-flex rounded-xl border border-white/15 bg-slate-900 p-1">
+                {(['INR', 'USD'] as CurrencyCode[]).map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    onClick={() => {
+                      play('tabSwitch');
+                      onChangeCurrency(code);
+                    }}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                      currency === code
+                        ? 'bg-cyan-500 text-white'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {code === 'INR' ? 'INR ₹' : 'USD $'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 1. Revenue Overview KPIs */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="rounded-2xl border border-emerald-500/25 bg-slate-900/70 p-5 space-y-1">
+                <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                  Total 6-Mo Earnings
+                </div>
+                <div className="font-display font-mono-tabular text-2xl font-bold text-emerald-400">
+                  {formatCurrencyAmount(revenueStats.totalEarnings, currency)}
+                </div>
+                <div className="text-[11px] text-emerald-300/80">+14.7% MoM growth</div>
+              </div>
+
+              <div className="rounded-2xl border border-white/10 bg-slate-900/70 p-5 space-y-1">
+                <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                  Active Plan MRR
+                </div>
+                <div className="font-display font-mono-tabular text-2xl font-bold text-cyan-400">
+                  {formatCurrencyAmount(revenueStats.activeMrr, currency)}
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  {adminRevenue.plans.reduce((a, p) => a + p.subscribers, 0).toLocaleString()} total subscribers
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-white/10 bg-slate-900/70 p-5 space-y-1">
+                <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                  Promotions & Verification
+                </div>
+                <div className="font-display font-mono-tabular text-2xl font-bold text-amber-400">
+                  {formatCurrencyAmount(
+                    revenueStats.totalPromoted + revenueStats.totalVerification,
+                    currency
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-400">Featured boosts + audits</div>
+              </div>
+
+              <div className="rounded-2xl border border-white/10 bg-slate-900/70 p-5 space-y-1">
+                <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                  Event Commission
+                </div>
+                <div className="font-display font-mono-tabular text-2xl font-bold text-violet-400">
+                  {formatCurrencyAmount(revenueStats.totalCommission, currency)}
+                </div>
+                <div className="text-[11px] text-slate-400">5% paid-event platform fee</div>
+              </div>
+            </div>
+
+            {/* Monthly Line Chart + Breakdown by Source */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div className="lg:col-span-7 rounded-2xl border border-white/10 bg-slate-900/70 p-5 space-y-3">
+                <h3 className="font-display text-sm font-bold text-white">
+                  Monthly Revenue Growth (Jul – Dec)
+                </h3>
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart
+                      data={adminRevenue.monthlySeries}
+                      margin={{ top: 8, right: 12, left: -10, bottom: 4 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.15)" />
+                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#94A3B8' }} />
+                      <YAxis tick={{ fontSize: 11, fill: '#94A3B8' }} />
+                      <Tooltip
+                        formatter={(val) => formatCurrencyAmount(Number(val ?? 0), currency)}
+                        contentStyle={{
+                          backgroundColor: '#070B14',
+                          borderColor: 'rgba(255,255,255,0.15)',
+                          borderRadius: '12px',
+                          color: '#F8FAFC',
+                          fontSize: '12px',
+                        }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: '11px' }} />
+                      <Line
+                        type="monotone"
+                        dataKey="total"
+                        name="Total"
+                        stroke="#10B981"
+                        strokeWidth={2.5}
+                        dot={{ r: 3 }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="subscriptions"
+                        name="Subscriptions"
+                        stroke="#22D3EE"
+                        strokeWidth={2}
+                        dot={{ r: 2.5 }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="promoted"
+                        name="Promoted"
+                        stroke="#FACC15"
+                        strokeWidth={2}
+                        dot={{ r: 2.5 }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="commission"
+                        name="Commission"
+                        stroke="#A855F7"
+                        strokeWidth={2}
+                        dot={{ r: 2.5 }}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              <div className="lg:col-span-5 rounded-2xl border border-white/10 bg-slate-900/70 p-5 space-y-4">
+                <h3 className="font-display text-sm font-bold text-white">
+                  Revenue Breakdown by Source
+                </h3>
+                <div className="space-y-3.5">
+                  {[
+                    {
+                      label: 'Subscriptions',
+                      amount: revenueStats.totalSubs,
+                      color: '#22D3EE',
+                    },
+                    {
+                      label: 'Promoted Listings',
+                      amount: revenueStats.totalPromoted,
+                      color: '#FACC15',
+                    },
+                    {
+                      label: 'Verification Fees',
+                      amount: revenueStats.totalVerification,
+                      color: '#2DD4BF',
+                    },
+                    {
+                      label: 'Event Commission',
+                      amount: revenueStats.totalCommission,
+                      color: '#A855F7',
+                    },
+                  ].map((src) => {
+                    const pct = Math.round(
+                      (src.amount / Math.max(1, revenueStats.totalEarnings)) * 100
+                    );
+                    return (
+                      <div key={src.label} className="space-y-1.5 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-slate-200">{src.label}</span>
+                          <span className="font-mono-tabular font-bold text-white">
+                            {formatCurrencyAmount(src.amount, currency)}{' '}
+                            <span className="text-slate-400">({pct}%)</span>
+                          </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+                          <div
+                            className="h-full rounded-full transition-all duration-500"
+                            style={{ width: `${pct}%`, background: src.color }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* 2. Plans Manager (Admin Revenue Only) */}
+            <div className="rounded-2xl border border-white/10 bg-slate-900/70 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-base font-bold text-white">
+                    Plans Manager (Free, Pro & Institution)
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Edit internal billing tiers, feature matrices, and subscriber counts. Isolated from Organiser Studio self-serve pricing.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {adminRevenue.plans.map((plan) => {
+                  const draft = planDrafts[plan.id] || {
+                    priceInr: plan.priceInr,
+                    featuresText: plan.features.join('\n'),
+                    subscribers: plan.subscribers,
+                  };
+                  return (
+                    <div
+                      key={plan.id}
+                      className="rounded-2xl border border-white/10 bg-white/[0.04] p-4 space-y-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="font-display text-sm font-bold text-white">
+                            {plan.name}
+                          </div>
+                          <div className="text-[11px] text-slate-400">{plan.tagline}</div>
+                        </div>
+                        <span className="rounded-full bg-cyan-500/15 px-2.5 py-0.5 font-mono-tabular text-[11px] font-bold text-cyan-400">
+                          {draft.subscribers} subs
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5 text-xs">
+                        <div>
+                          <label className="block text-[11px] text-slate-400">Price (INR ₹)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={draft.priceInr}
+                            onChange={(e) =>
+                              setPlanDrafts((prev) => ({
+                                ...prev,
+                                [plan.id]: {
+                                  ...draft,
+                                  priceInr: Math.max(0, Number(e.target.value)),
+                                },
+                              }))
+                            }
+                            className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5 font-mono-tabular text-xs text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] text-slate-400">Subscribers</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={draft.subscribers}
+                            onChange={(e) =>
+                              setPlanDrafts((prev) => ({
+                                ...prev,
+                                [plan.id]: {
+                                  ...draft,
+                                  subscribers: Math.max(0, Number(e.target.value)),
+                                },
+                              }))
+                            }
+                            className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5 font-mono-tabular text-xs text-white"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="text-xs">
+                        <label className="block text-[11px] text-slate-400">
+                          Features (one per line)
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={draft.featuresText}
+                          onChange={(e) =>
+                            setPlanDrafts((prev) => ({
+                              ...prev,
+                              [plan.id]: { ...draft, featuresText: e.target.value },
+                            }))
+                          }
+                          className="mt-1 w-full rounded-lg border border-white/15 bg-slate-950 p-2 text-xs text-white"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          play('success');
+                          const nextFeatures = draft.featuresText
+                            .split('\n')
+                            .map((f) => f.trim())
+                            .filter(Boolean);
+                          onUpdateAdminPlan(plan.id, {
+                            priceInr: draft.priceInr,
+                            features: nextFeatures,
+                            subscribers: draft.subscribers,
+                          });
+                          logAction(`Updated Admin Revenue plan "${plan.name}" (₹${draft.priceInr}, ${draft.subscribers} subs)`);
+                          onToast(`Saved ${plan.name} plan config`);
+                        }}
+                        className="w-full min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-cyan-500 px-3 text-xs font-semibold text-white hover:bg-cyan-400 transition"
+                      >
+                        <Save className="w-3.5 h-3.5" />
+                        <span>Save Plan</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 3. Promotions Manager */}
+            <div className="rounded-2xl border border-white/10 bg-slate-900/70 p-5 space-y-4">
+              <div>
+                <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-400" />
+                  <span>Promotions Manager</span>
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Approve, set placement fees, and schedule featured listings and sponsored challenges.
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                {adminRevenue.promotions.map((promo) => {
+                  const draft = promoDrafts[promo.id] || {
+                    priceInr: promo.priceInr,
+                    scheduledDate: promo.scheduledDate,
+                  };
+                  return (
+                    <div
+                      key={promo.id}
+                      className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300 uppercase">
+                            {promo.kind === 'featured-listing'
+                              ? 'Featured Listing'
+                              : 'Sponsored Challenge'}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold capitalize ${
+                              promo.status === 'approved'
+                                ? 'bg-emerald-500/20 text-emerald-400'
+                                : promo.status === 'rejected'
+                                ? 'bg-rose-500/20 text-rose-400'
+                                : 'bg-cyan-500/20 text-cyan-300'
+                            }`}
+                          >
+                            {promo.status}
+                          </span>
+                        </div>
+                        <div className="font-display text-sm font-semibold text-white">
+                          {promo.title}
+                        </div>
+                        <div className="text-xs text-slate-400">
+                          Organiser: {promo.organiserName}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                        <div>
+                          <label className="block text-[10px] text-slate-400">Fee (INR ₹)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={draft.priceInr}
+                            onChange={(e) =>
+                              setPromoDrafts((prev) => ({
+                                ...prev,
+                                [promo.id]: {
+                                  ...draft,
+                                  priceInr: Math.max(0, Number(e.target.value)),
+                                },
+                              }))
+                            }
+                            className="w-24 rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5 font-mono-tabular text-xs text-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] text-slate-400">Schedule</label>
+                          <input
+                            type="date"
+                            value={draft.scheduledDate}
+                            onChange={(e) =>
+                              setPromoDrafts((prev) => ({
+                                ...prev,
+                                [promo.id]: { ...draft, scheduledDate: e.target.value },
+                              }))
+                            }
+                            className="rounded-lg border border-white/15 bg-slate-950 px-2.5 py-1.5 font-mono-tabular text-xs text-white"
+                          />
+                        </div>
+
+                        <div className="flex items-center gap-1.5 pt-3.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              play('success');
+                              onUpdateAdminPromotion(promo.id, {
+                                status: 'approved',
+                                priceInr: draft.priceInr,
+                                scheduledDate: draft.scheduledDate,
+                              });
+                              logAction(
+                                `Approved & scheduled promo "${promo.title}" (${draft.scheduledDate}, ₹${draft.priceInr})`
+                              );
+                              onToast(`Scheduled "${promo.title}"`);
+                            }}
+                            className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-emerald-500/20 px-3 text-xs font-semibold text-emerald-400 hover:bg-emerald-500/30"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Approve & Schedule</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              play('delete');
+                              onUpdateAdminPromotion(promo.id, { status: 'rejected' });
+                              logAction(`Rejected promo "${promo.title}"`);
+                              onToast(`Rejected promotion "${promo.title}"`);
+                            }}
+                            className="min-h-[34px] inline-flex items-center gap-1 rounded-xl bg-rose-500/20 px-3 text-xs font-semibold text-rose-400 hover:bg-rose-500/30"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>Reject</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 4. Payouts & Rewards Cost Summary */}
+            <div className="rounded-2xl border border-white/10 bg-slate-900/70 p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
+                    <Wallet className="w-4 h-4 text-cyan-400" />
+                    <span>Payouts & Rewards Cost Summary</span>
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Review bounty payouts, organiser ticket settlements, and reward redemption costs.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1.5">
+                    <span className="text-amber-300/80">Rewards Cost: </span>
+                    <span className="font-mono-tabular font-bold text-amber-300">
+                      {formatCurrencyAmount(adminRevenue.rewardsFulfillmentCostInr, currency)}
+                    </span>
+                  </div>
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5">
+                    <span className="text-emerald-300/80">Approved Payouts: </span>
+                    <span className="font-mono-tabular font-bold text-emerald-300">
+                      {formatCurrencyAmount(revenueStats.approvedPayouts, currency)}
+                    </span>
+                  </div>
+                  <div className="rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5">
+                    <span className="text-cyan-300/80">Pending Queue: </span>
+                    <span className="font-mono-tabular font-bold text-cyan-300">
+                      {formatCurrencyAmount(revenueStats.pendingPayouts, currency)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-white/10 text-slate-400">
+                      <th className="py-2.5 pr-4">Recipient</th>
+                      <th className="py-2.5 pr-4">Role</th>
+                      <th className="py-2.5 pr-4">Reason</th>
+                      <th className="py-2.5 pr-4">Amount</th>
+                      <th className="py-2.5 pr-4">Status</th>
+                      <th className="py-2.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/10">
+                    {adminRevenue.payouts.map((pay) => (
+                      <tr key={pay.id} className="text-slate-200">
+                        <td className="py-3 pr-4 font-semibold text-white">
+                          {pay.recipientName}
+                        </td>
+                        <td className="py-3 pr-4 capitalize">
+                          <span className="rounded-md bg-white/10 px-2 py-0.5 text-[10px] font-bold">
+                            {pay.recipientType}
+                          </span>
+                        </td>
+                        <td className="py-3 pr-4 text-slate-300 max-w-[260px] truncate">
+                          {pay.reason}
+                        </td>
+                        <td className="py-3 pr-4 font-mono-tabular font-bold text-white">
+                          {formatCurrencyAmount(pay.amountInr, currency)}
+                        </td>
+                        <td className="py-3 pr-4">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold capitalize ${
+                              pay.status === 'approved'
+                                ? 'bg-emerald-500/20 text-emerald-400'
+                                : pay.status === 'rejected'
+                                ? 'bg-rose-500/20 text-rose-400'
+                                : 'bg-amber-500/20 text-amber-300'
+                            }`}
+                          >
+                            {pay.status}
+                          </span>
+                        </td>
+                        <td className="py-3 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={pay.status === 'approved'}
+                              onClick={() => {
+                                play('success');
+                                onModeratePayout(pay.id, 'approved');
+                                logAction(`Approved payout to ${pay.recipientName} (₹${pay.amountInr})`);
+                                onToast(`Approved payout to ${pay.recipientName}`);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-400 hover:bg-emerald-500/30 disabled:opacity-35"
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              <span>Approve</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={pay.status === 'rejected'}
+                              onClick={() => {
+                                play('delete');
+                                onModeratePayout(pay.id, 'rejected');
+                                logAction(`Rejected payout to ${pay.recipientName}`);
+                                onToast(`Rejected payout for ${pay.recipientName}`);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-2.5 py-1.5 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/30 disabled:opacity-35"
+                            >
+                              <XCircle className="w-3 h-3" />
+                              <span>Reject</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>

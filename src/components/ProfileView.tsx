@@ -11,6 +11,7 @@ import {
   Globe,
   Link as LinkIcon,
   Lock,
+  MessageCircle,
   Moon,
   Plus,
   Rocket,
@@ -28,6 +29,7 @@ import {
   EVENT_TYPES,
   INTEREST_CATEGORIES,
 } from '../data/categories';
+import { PROFILE_FRAMES } from '../data/earningData';
 import { AVATAR_PRESETS, BANNER_PRESETS } from '../data/themes';
 import { useSettings } from '../context/SettingsContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -58,9 +60,11 @@ interface ProfileViewProps {
   onSelectOpportunity: (id: string) => void;
   onOpenSafetySheet: () => void;
   onOpenOrganiserStudio: () => void;
+  onOpenPortfolio?: () => void;
   onOpenPerks: () => void;
   onRerunOnboarding: () => void;
   onReferralCopied?: () => void;
+  onSimulateFriendJoin?: () => void;
   onToast: (msg: string) => void;
 }
 
@@ -77,9 +81,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onSelectOpportunity,
   onOpenSafetySheet,
   onOpenOrganiserStudio,
+  onOpenPortfolio,
   onOpenPerks,
   onRerunOnboarding,
   onReferralCopied,
+  onSimulateFriendJoin,
   onToast,
 }) => {
   const { resolvedTheme, toggleDaybreakWithReveal } = useSettings();
@@ -93,6 +99,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const levelProgress = profile.points % 100;
   const activeAvatar =
     AVATAR_PRESETS.find((a) => a.id === profile.avatarId) || AVATAR_PRESETS[0];
+  const activeFrame = PROFILE_FRAMES.find((f) => f.id === profile.activeAvatarFrame);
 
   const completenessSteps = useMemo(() => {
     return [
@@ -225,11 +232,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <img
                     src={profile.customAvatarDataUrl}
                     alt={profile.name}
-                    className="h-20 w-20 rounded-2xl object-cover border-4 border-white dark:border-[#070B14] shadow-lg"
+                    className={`h-20 w-20 rounded-2xl object-cover border-4 border-white dark:border-[#070B14] shadow-lg ${
+                      activeFrame ? activeFrame.ringClass : ''
+                    }`}
                   />
                 ) : (
                   <div
-                    className="flex h-20 w-20 items-center justify-center rounded-2xl border-4 border-white dark:border-[#070B14] text-3xl text-white shadow-lg"
+                    className={`flex h-20 w-20 items-center justify-center rounded-2xl border-4 border-white dark:border-[#070B14] text-3xl text-white shadow-lg ${
+                      activeFrame ? activeFrame.ringClass : ''
+                    }`}
                     style={{ background: activeAvatar.gradient }}
                   >
                     {activeAvatar.glyph}
@@ -255,6 +266,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {onOpenPortfolio && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    play('cardOpen');
+                    onOpenPortfolio();
+                  }}
+                  className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-[#22D3EE]/40 bg-[#22D3EE]/10 px-3.5 text-xs font-semibold text-[#0891B2] dark:text-[#22D3EE] whitespace-nowrap"
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>Public Portfolio</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
@@ -606,6 +631,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               className="mt-1.5 w-full min-h-[42px] rounded-xl border border-slate-900/15 bg-white px-3 text-sm text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]"
             />
           </div>
+
+          <div className="sm:col-span-2">
+            <label htmlFor="prof-college" className="block text-xs font-semibold text-slate-900/70 dark:text-[#94A3B8]">
+              College / University (Used for My College Leaderboard)
+            </label>
+            <input
+              id="prof-college"
+              type="text"
+              value={profile.college || ''}
+              onChange={(e) => onUpdateProfile({ ...profile, college: e.target.value })}
+              placeholder="e.g. RV College of Engineering"
+              className="mt-1.5 w-full min-h-[42px] rounded-xl border border-slate-900/15 bg-white px-3 text-sm text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]"
+            />
+          </div>
         </div>
 
         {/* Bio & Social Links */}
@@ -824,30 +863,70 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Invite Referral Card */}
         <section className="glass-surface rounded-3xl border border-slate-200/90 bg-white/85 p-5 sm:p-6 backdrop-blur-xl dark:border-slate-800/90 dark:bg-slate-900/70 flex flex-col justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <UserPlus className="w-5 h-5 text-[#EC4899]" />
-              <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-                Invite a Friend
-              </h2>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <UserPlus className="w-5 h-5 text-[#EC4899]" />
+                <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                  Invite a Friend
+                </h2>
+              </div>
+              <span className="rounded-full bg-[#EC4899]/15 px-2.5 py-0.5 font-mono-tabular text-[11px] font-bold text-[#DB2777] dark:text-[#F472B6]">
+                {profile.referralCount ?? profile.referralHistory?.length ?? 0} joined · +
+                {(profile.referralCount ?? profile.referralHistory?.length ?? 0) * 50} pts
+              </span>
             </div>
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-900/70 dark:text-[#94A3B8]">
-              Share Launchpad with teammates or classmates. Both of you earn +50 Launch Points when they complete onboarding.
+            <p className="text-xs leading-relaxed text-slate-900/70 dark:text-[#94A3B8]">
+              Share Launchpad with teammates or classmates. Both of you earn +50 Launch Points when a friend joins via your referral link.
             </p>
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-slate-900/[0.03] px-3.5 py-2.5 dark:border-slate-800/90 dark:bg-white/[0.04]">
-            <span className="font-mono-tabular text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
-              {profile.referralCode}
-            </span>
-            <button
-              type="button"
-              onClick={copyReferral}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] dark:bg-[#0EA5E9] px-3.5 text-xs font-semibold text-white"
-            >
-              <Copy className="w-3.5 h-3.5" />
-              <span>Copy Invite</span>
-            </button>
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-slate-900/[0.03] px-3.5 py-2.5 dark:border-slate-800/90 dark:bg-white/[0.04]">
+              <span className="truncate font-mono-tabular text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                {`${window.location.origin}/?ref=${profile.referralCode}`}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={copyReferral}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[#0284C7] dark:bg-[#0EA5E9] px-3 text-xs font-semibold text-white whitespace-nowrap"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy Link</span>
+                </button>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(
+                    `Join me on Launchpad for curated hackathons, internships & verified certificates! Use my invite link for +50 Launch Points: ${window.location.origin}/?ref=${profile.referralCode}`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => play('tap')}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[#10B981] px-3 text-xs font-semibold text-white whitespace-nowrap"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>WhatsApp</span>
+                </a>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="text-[11px] opacity-75">
+                {profile.referralHistory && profile.referralHistory.length > 0
+                  ? `Joined: ${profile.referralHistory.slice(0, 3).map((r) => `${r.friendName} (${r.city})`).join(' · ')}`
+                  : 'No friends joined yet — share your invite link!'}
+              </div>
+              {onSimulateFriendJoin && (
+                <button
+                  type="button"
+                  onClick={() => onSimulateFriendJoin()}
+                  className="aurora-cta-bg min-h-[34px] inline-flex items-center gap-1.5 rounded-xl px-3 text-[11px] font-semibold text-white whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Simulate Friend Join (+50 pts)</span>
+                </button>
+              )}
+            </div>
           </div>
         </section>
 

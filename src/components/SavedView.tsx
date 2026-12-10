@@ -10,6 +10,8 @@ import {
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { t } from '../i18n/translations';
 import {
+  CurrencyCode,
+  DeadlineReminderLead,
   LanguageCode,
   OpportunityMatch,
   RegistrationRecord,
@@ -25,12 +27,15 @@ interface SavedViewProps {
   recentlyViewedIds: string[];
   compareIds: string[];
   registrations: RegistrationRecord[];
+  deadlineReminders?: Record<string, DeadlineReminderLead>;
   language: LanguageCode;
   reducedMotion: boolean;
+  currency?: CurrencyCode;
   onSelectOpportunity: (id: string) => void;
   onToggleSave: (id: string) => void;
   onAssignCollection: (id: string, collection: SavedCollectionId) => void;
   onToggleCompare: (id: string) => void;
+  onSetDeadlineReminder?: (oppId: string, lead: DeadlineReminderLead) => void;
   onOpenCompareModal: () => void;
 }
 
@@ -41,12 +46,15 @@ export const SavedView: React.FC<SavedViewProps> = ({
   recentlyViewedIds,
   compareIds,
   registrations,
+  deadlineReminders = {},
   language,
   reducedMotion,
+  currency = 'INR',
   onSelectOpportunity,
   onToggleSave,
   onAssignCollection,
   onToggleCompare,
+  onSetDeadlineReminder,
   onOpenCompareModal,
 }) => {
   const isOnline = useOnlineStatus();
@@ -158,8 +166,11 @@ export const SavedView: React.FC<SavedViewProps> = ({
                 isSaved={true}
                 isRegistered={regSet.has(m.opportunity.id)}
                 isCompared={cmpSet.has(m.opportunity.id)}
+                deadlineReminder={deadlineReminders[m.opportunity.id]}
+                onSetDeadlineReminder={onSetDeadlineReminder}
                 language={language}
                 reducedMotion={reducedMotion}
+                currency={currency}
                 onSelect={onSelectOpportunity}
                 onToggleSave={onToggleSave}
                 onToggleCompare={onToggleCompare}

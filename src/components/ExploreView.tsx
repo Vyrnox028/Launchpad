@@ -17,6 +17,8 @@ import { useSound } from '../hooks/useSound';
 import { t } from '../i18n/translations';
 import {
   CollectionBoard,
+  CurrencyCode,
+  DeadlineReminderLead,
   DifficultyLevel,
   EventType,
   InterestCategory,
@@ -38,11 +40,14 @@ interface ExploreViewProps {
   compareIds: string[];
   filterPresets?: SavedFilterPreset[];
   collectionBoards?: CollectionBoard[];
+  deadlineReminders?: Record<string, DeadlineReminderLead>;
   language: LanguageCode;
   reducedMotion: boolean;
+  currency?: CurrencyCode;
   onSelectOpportunity: (id: string) => void;
   onToggleSave: (id: string) => void;
   onToggleCompare: (id: string) => void;
+  onSetDeadlineReminder?: (oppId: string, lead: DeadlineReminderLead) => void;
   onAddToBoard?: (boardId: string, oppId: string) => void;
   onSavePreset?: (preset: SavedFilterPreset) => void;
   onDeletePreset?: (id: string) => void;
@@ -60,11 +65,14 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   compareIds,
   filterPresets = [],
   collectionBoards = [],
+  deadlineReminders = {},
   language,
   reducedMotion,
+  currency = 'INR',
   onSelectOpportunity,
   onToggleSave,
   onToggleCompare,
+  onSetDeadlineReminder,
   onAddToBoard,
   onSavePreset,
   onDeletePreset,
@@ -75,6 +83,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
   const [selectedInterest, setSelectedInterest] = useState<InterestCategory | 'All'>('All');
   const [selectedType, setSelectedType] = useState<EventType | 'All'>('All');
   const [freeOnly, setFreeOnly] = useState(false);
+  const [paidOnly, setPaidOnly] = useState(false);
   const [weekendOnly, setWeekendOnly] = useState(false);
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('best');
@@ -108,6 +117,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       if (selectedInterest !== 'All' && o.category !== selectedInterest) return false;
       if (selectedType !== 'All' && o.eventType !== selectedType) return false;
       if (freeOnly && !o.isFree) return false;
+      if (paidOnly && !o.isPaidOpportunity) return false;
       if (weekendOnly && !isThisWeekend(o.dateISO)) return false;
       if (difficulty !== 'any' && o.difficulty !== difficulty) return false;
       if (teamFormat !== 'any' && o.teamFormat !== 'both' && o.teamFormat !== teamFormat) return false;
@@ -138,6 +148,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     selectedInterest,
     selectedType,
     freeOnly,
+    paidOnly,
     weekendOnly,
     difficulty,
     teamFormat,
@@ -150,7 +161,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
 
   useEffect(() => {
     setVisibleCount(9);
-  }, [city, selectedInterest, selectedType, freeOnly, weekendOnly, difficulty, teamFormat, certificateOnly, maxDurationHrs, minRating, search]);
+  }, [city, selectedInterest, selectedType, freeOnly, paidOnly, weekendOnly, difficulty, teamFormat, certificateOnly, maxDurationHrs, minRating, search]);
 
   // IntersectionObserver for smooth infinite scroll
   useEffect(() => {
@@ -174,6 +185,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     setSelectedInterest('All');
     setSelectedType('All');
     setFreeOnly(false);
+    setPaidOnly(false);
     setWeekendOnly(false);
     setDifficulty('any');
     setTeamFormat('any');
@@ -220,6 +232,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
     (selectedInterest !== 'All' ? 1 : 0) +
     (selectedType !== 'All' ? 1 : 0) +
     (freeOnly ? 1 : 0) +
+    (paidOnly ? 1 : 0) +
     (weekendOnly ? 1 : 0) +
     (difficulty !== 'any' ? 1 : 0) +
     (teamFormat !== 'any' ? 1 : 0) +
@@ -576,6 +589,22 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           <button
             type="button"
             onClick={() => {
+              play(!paidOnly ? 'toggleOn' : 'toggleOff');
+              setPaidOnly((v) => !v);
+            }}
+            aria-pressed={paidOnly}
+            className={`min-h-[38px] rounded-xl border px-3 font-semibold transition ${
+              paidOnly
+                ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                : 'border-slate-200/90 bg-white/70 text-[#0F172A] dark:border-slate-800/90 dark:bg-white/[0.04] dark:text-slate-200'
+            }`}
+          >
+            Paid only
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               play(!weekendOnly ? 'toggleOn' : 'toggleOff');
               setWeekendOnly((v) => !v);
             }}
@@ -647,10 +676,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
                 isRegistered={regSet.has(m.opportunity.id)}
                 isCompared={cmpSet.has(m.opportunity.id)}
                 collectionBoards={collectionBoards}
+                deadlineReminder={deadlineReminders[m.opportunity.id]}
+                onSetDeadlineReminder={onSetDeadlineReminder}
                 onAddToBoard={onAddToBoard}
                 language={language}
                 layout={viewMode}
                 reducedMotion={reducedMotion}
+                currency={currency}
                 onSelect={onSelectOpportunity}
                 onToggleSave={onToggleSave}
                 onToggleCompare={onToggleCompare}

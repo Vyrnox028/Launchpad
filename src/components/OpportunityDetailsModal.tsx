@@ -4,6 +4,7 @@ import confetti from 'canvas-confetti';
 import {
   AlertTriangle,
   BadgeCheck,
+  BellRing,
   Bookmark,
   Calendar,
   Check,
@@ -28,7 +29,10 @@ import {
 import { useSettings } from '../context/SettingsContext';
 import { useSound } from '../hooks/useSound';
 import { t } from '../i18n/translations';
+import { formatCurrencyAmount } from '../data/earningData';
 import {
+  CurrencyCode,
+  DeadlineReminderLead,
   LanguageCode,
   Opportunity,
   OpportunityMatch,
@@ -55,12 +59,15 @@ interface OpportunityDetailsModalProps {
   isCompared: boolean;
   isReported: boolean;
   registrationRecord?: RegistrationRecord;
+  deadlineReminder?: DeadlineReminderLead;
   language: LanguageCode;
   reducedMotion: boolean;
+  currency?: CurrencyCode;
   onClose: () => void;
   onSelectOpportunity: (id: string) => void;
   onToggleSave: (id: string) => void;
   onToggleCompare: (id: string) => void;
+  onSetDeadlineReminder?: (oppId: string, lead: DeadlineReminderLead) => void;
   onRegister: (record: RegistrationRecord, spentPointsForPriority: number) => void;
   onReportListing: (id: string, reason: string) => void;
   onAskOrganiser?: (opp: Opportunity, question: string) => void;
@@ -79,12 +86,15 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
   isCompared,
   isReported,
   registrationRecord,
+  deadlineReminder,
   language,
   reducedMotion,
+  currency = 'INR',
   onClose,
   onSelectOpportunity,
   onToggleSave,
   onToggleCompare,
+  onSetDeadlineReminder,
   onRegister,
   onReportListing,
   onAskOrganiser,
@@ -227,9 +237,17 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
             <div className="absolute inset-0 bg-gradient-to-t from-[#070B14]/90 via-[#070B14]/35 to-black/15" />
 
             <div className="relative z-10 flex items-center justify-between gap-3">
-              <span className="text-xs font-semibold text-white/90">
-                {opportunity.category} · <span className="capitalize">{opportunity.eventType}</span> · {opportunity.priceLabel}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-white/90">
+                  {opportunity.category} · <span className="capitalize">{opportunity.eventType}</span> · {opportunity.priceLabel}
+                </span>
+                {opportunity.isPaidOpportunity && opportunity.paidAmountInr && (
+                  <span className="rounded-md bg-emerald-400 px-2.5 py-0.5 font-mono-tabular text-[11px] font-bold text-slate-950 capitalize">
+                    Paid · {formatCurrencyAmount(opportunity.paidAmountInr, currency)}
+                    {opportunity.paidCategory ? ` ${opportunity.paidCategory}` : ''}
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => {
@@ -444,6 +462,49 @@ export const OpportunityDetailsModal: React.FC<OpportunityDetailsModalProps> = (
                     : ''}
                 </p>
               </div>
+            </div>
+
+            {/* Deadline Reminder & Add to Calendar (.ics) Bar */}
+            <div className="glass-surface rounded-2xl border border-slate-200/90 bg-white/85 p-4 dark:border-slate-800/90 dark:bg-slate-900/70 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                  <BellRing className={`w-4 h-4 ${deadlineReminder ? 'text-[#F97316]' : 'text-[#FACC15]'}`} />
+                  <span>Remind me before deadline:</span>
+                </span>
+                {(['1d', '1h'] as DeadlineReminderLead[]).map((lead) => {
+                  const active = deadlineReminder === lead;
+                  return (
+                    <button
+                      key={lead}
+                      type="button"
+                      onClick={() => {
+                        play('notification');
+                        onSetDeadlineReminder?.(opportunity.id, lead);
+                      }}
+                      className={`min-h-[36px] rounded-xl border px-3 text-xs font-semibold transition whitespace-nowrap ${
+                        active
+                          ? 'border-[#F97316] bg-[#F97316]/15 text-[#EA580C] dark:text-[#FB923C]'
+                          : 'border-slate-900/15 bg-white text-[#0F172A] hover:border-[#F97316]/50 dark:border-white/15 dark:bg-white/5 dark:text-[#F8FAFC]'
+                      }`}
+                    >
+                      {lead === '1d' ? '1 day before' : '1 hour before'}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  play('save');
+                  downloadOpportunityICS(opportunity);
+                  onToast('Downloaded .ics calendar file');
+                }}
+                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[#0D9488] px-3.5 text-xs font-semibold text-white hover:brightness-110 transition whitespace-nowrap"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>Add to Calendar (.ics)</span>
+              </button>
             </div>
 
             {/* Description & Requirements */}

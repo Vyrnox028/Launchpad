@@ -2,8 +2,10 @@ import {
   ChallengeItem,
   CollectionBoard,
   CommunityGroup,
+  DailyChallengeItem,
   InboxThread,
   InterestCategory,
+  OrganiserApplicant,
 } from '../types/launchpad';
 
 export const INITIAL_COLLECTION_BOARDS: CollectionBoard[] = [
@@ -175,24 +177,189 @@ export const INITIAL_CHALLENGES: ChallengeItem[] = [
   },
 ];
 
+export const DEFAULT_COLLEGES: string[] = [
+  'RV College of Engineering',
+  'PES University',
+  'BMS College of Engineering',
+  'IIIT Bengaluru',
+  'IIT Bombay',
+  'BITS Pilani',
+  'IIIT Hyderabad',
+  'NIT Trichy',
+  'DTU Delhi',
+  'VIT Vellore',
+];
+
+export function getDailyChallengesForDate(dateKey: string): DailyChallengeItem[] {
+  const seed = dateKey
+    .split('-')
+    .reduce((acc, part) => acc + (parseInt(part, 10) || 0), 0);
+
+  const thirdPool: DailyChallengeItem[] = [
+    {
+      id: `daily-remind-${dateKey}`,
+      title: 'Beat the Deadline',
+      description: 'Set 1 deadline reminder (1d or 1h) on an opportunity',
+      rewardPoints: 20,
+      progress: 0,
+      target: 1,
+      claimed: false,
+      actionType: 'remind',
+    },
+    {
+      id: `daily-explore-${dateKey}`,
+      title: 'Radar Recon',
+      description: 'Inspect 3 high-match opportunities today',
+      rewardPoints: 25,
+      progress: 0,
+      target: 3,
+      claimed: false,
+      actionType: 'explore',
+    },
+  ];
+
+  return [
+    {
+      id: `daily-save-${dateKey}`,
+      title: 'Save 2 Opportunities',
+      description: 'Bookmark 2 events matching your interests today',
+      rewardPoints: 25,
+      progress: 0,
+      target: 2,
+      claimed: false,
+      actionType: 'save',
+    },
+    {
+      id: `daily-apply-${dateKey}`,
+      title: 'Apply to 1 Event',
+      description: 'Complete 1 verified registration or RSVP today',
+      rewardPoints: 40,
+      progress: 0,
+      target: 1,
+      claimed: false,
+      actionType: 'apply',
+    },
+    thirdPool[seed % thirdPool.length],
+  ];
+}
+
 export interface LeaderboardMember {
   rank: number;
   name: string;
   city: string;
+  college: string;
   topInterest: InterestCategory;
   points: number;
   streakDays: number;
   badgesCount: number;
+  questsCompleted: number;
   isCurrentUser?: boolean;
 }
 
 export const MOCK_LEADERBOARD: LeaderboardMember[] = [
-  { rank: 1, name: 'Ananya Verma', city: 'Bengaluru', topInterest: 'Tech', points: 640, streakDays: 19, badgesCount: 5 },
-  { rank: 2, name: 'Devansh Kulkarni', city: 'Pune', topInterest: 'Design', points: 525, streakDays: 14, badgesCount: 5 },
-  { rank: 3, name: 'Niharika Sen', city: 'Mumbai', topInterest: 'Entrepreneurship', points: 460, streakDays: 11, badgesCount: 4 },
-  { rank: 4, name: 'Siddharth Iyer', city: 'Chennai', topInterest: 'Science', points: 390, streakDays: 9, badgesCount: 4 },
-  { rank: 5, name: 'Tara Bhatia', city: 'Delhi NCR', topInterest: 'Volunteering', points: 310, streakDays: 7, badgesCount: 3 },
-  { rank: 6, name: 'Rohan Das', city: 'Hyderabad', topInterest: 'Gaming', points: 245, streakDays: 5, badgesCount: 3 },
+  { rank: 1, name: 'Ananya Verma', city: 'Bengaluru', college: 'RV College of Engineering', topInterest: 'Tech', points: 640, streakDays: 19, badgesCount: 5, questsCompleted: 5 },
+  { rank: 2, name: 'Devansh Kulkarni', city: 'Pune', college: 'BITS Pilani', topInterest: 'Design', points: 525, streakDays: 14, badgesCount: 5, questsCompleted: 4 },
+  { rank: 3, name: 'Niharika Sen', city: 'Mumbai', college: 'IIT Bombay', topInterest: 'Entrepreneurship', points: 460, streakDays: 11, badgesCount: 4, questsCompleted: 4 },
+  { rank: 4, name: 'Siddharth Iyer', city: 'Chennai', college: 'NIT Trichy', topInterest: 'Science', points: 390, streakDays: 9, badgesCount: 4, questsCompleted: 3 },
+  { rank: 5, name: 'Tara Bhatia', city: 'Delhi NCR', college: 'DTU Delhi', topInterest: 'Volunteering', points: 345, streakDays: 7, badgesCount: 3, questsCompleted: 3 },
+  { rank: 6, name: 'Kabir Mehta', city: 'Bengaluru', college: 'RV College of Engineering', topInterest: 'Tech', points: 315, streakDays: 8, badgesCount: 4, questsCompleted: 3 },
+  { rank: 7, name: 'Rohan Das', city: 'Hyderabad', college: 'IIIT Hyderabad', topInterest: 'Gaming', points: 280, streakDays: 6, badgesCount: 3, questsCompleted: 2 },
+  { rank: 8, name: 'Meera Nair', city: 'Bengaluru', college: 'PES University', topInterest: 'Design', points: 255, streakDays: 5, badgesCount: 3, questsCompleted: 2 },
+  { rank: 9, name: 'Pranav Hegde', city: 'Bengaluru', college: 'RV College of Engineering', topInterest: 'Entrepreneurship', points: 230, streakDays: 6, badgesCount: 3, questsCompleted: 2 },
+  { rank: 10, name: 'Isha Shetty', city: 'Bengaluru', college: 'RV College of Engineering', topInterest: 'Design', points: 205, streakDays: 4, badgesCount: 2, questsCompleted: 2 },
+  { rank: 11, name: 'Karan Malhotra', city: 'Bengaluru', college: 'BMS College of Engineering', topInterest: 'Tech', points: 185, streakDays: 3, badgesCount: 2, questsCompleted: 1 },
+  { rank: 12, name: 'Sneha Reddy', city: 'Hyderabad', college: 'IIIT Hyderabad', topInterest: 'Science', points: 150, streakDays: 3, badgesCount: 2, questsCompleted: 1 },
+  { rank: 13, name: 'Arjun Joshi', city: 'Bengaluru', college: 'RV College of Engineering', topInterest: 'Tech', points: 130, streakDays: 2, badgesCount: 2, questsCompleted: 1 },
+  { rank: 14, name: 'Zoya Khan', city: 'Mumbai', college: 'IIT Bombay', topInterest: 'Music', points: 115, streakDays: 2, badgesCount: 1, questsCompleted: 1 },
+];
+
+export const INITIAL_ORGANISER_APPLICANTS: OrganiserApplicant[] = [
+  {
+    id: 'app-1',
+    opportunityId: 'opp-blr-ai-hack',
+    opportunityTitle: 'Aurora Builders AI Hackathon',
+    name: 'Ananya Verma',
+    email: 'ananya.v@example.com',
+    phone: null,
+    city: 'Bengaluru',
+    skills: ['React', 'TypeScript', 'Prompt Engineering'],
+    status: 'accepted',
+    checkedIn: true,
+    ticketCode: 'LP-AIH-101',
+    appliedAtISO: new Date(Date.now() - 36 * 3600 * 1000).toISOString(),
+    priorityBoosted: true,
+  },
+  {
+    id: 'app-2',
+    opportunityId: 'opp-blr-ai-hack',
+    opportunityTitle: 'Aurora Builders AI Hackathon',
+    name: 'Kabir Mehta',
+    email: null,
+    phone: '+91 98450 11223',
+    city: 'Bengaluru',
+    skills: ['Python', 'Machine Learning'],
+    status: 'accepted',
+    checkedIn: false,
+    ticketCode: 'LP-AIH-102',
+    appliedAtISO: new Date(Date.now() - 28 * 3600 * 1000).toISOString(),
+  },
+  {
+    id: 'app-3',
+    opportunityId: 'opp-blr-figma-systems',
+    opportunityTitle: 'Design Systems & Micro-Interactions Lab',
+    name: 'Meera Nair',
+    email: 'meera.design@example.com',
+    phone: null,
+    city: 'Bengaluru',
+    skills: ['Figma', 'UI/UX Design', 'Motion Graphics'],
+    status: 'pending',
+    checkedIn: false,
+    ticketCode: 'LP-FIG-205',
+    appliedAtISO: new Date(Date.now() - 18 * 3600 * 1000).toISOString(),
+    priorityBoosted: true,
+  },
+  {
+    id: 'app-4',
+    opportunityId: 'opp-blr-ai-hack',
+    opportunityTitle: 'Aurora Builders AI Hackathon',
+    name: 'Rohan Das',
+    email: null,
+    phone: null,
+    city: 'Hyderabad',
+    skills: ['React', 'Data Analysis'],
+    status: 'pending',
+    checkedIn: false,
+    ticketCode: 'LP-AIH-104',
+    appliedAtISO: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
+  },
+  {
+    id: 'app-5',
+    opportunityId: 'opp-del-founder-pitch',
+    opportunityTitle: 'Zero-to-One Seed Pitch Arena',
+    name: 'Tara Bhatia',
+    email: 'tara.b@example.com',
+    phone: null,
+    city: 'Delhi NCR',
+    skills: ['Pitching', 'Product Strategy'],
+    status: 'accepted',
+    checkedIn: true,
+    ticketCode: 'LP-PIT-308',
+    appliedAtISO: new Date(Date.now() - 48 * 3600 * 1000).toISOString(),
+  },
+  {
+    id: 'app-6',
+    opportunityId: 'opp-blr-figma-systems',
+    opportunityTitle: 'Design Systems & Micro-Interactions Lab',
+    name: 'Karan Malhotra',
+    email: null,
+    phone: null,
+    city: 'Bengaluru',
+    skills: ['Figma'],
+    status: 'rejected',
+    checkedIn: false,
+    ticketCode: 'LP-FIG-209',
+    appliedAtISO: new Date(Date.now() - 40 * 3600 * 1000).toISOString(),
+  },
 ];
 
 export interface LearningResource {

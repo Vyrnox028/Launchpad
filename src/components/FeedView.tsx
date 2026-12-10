@@ -17,15 +17,19 @@ import {
   Check,
   Clock,
   Coins,
+  Copy,
   Flame,
+  Globe,
   HelpCircle,
   Lock,
+  MessageCircle,
   Radar,
   RefreshCw,
   Rocket,
   Shuffle,
   Sparkles,
   TrendingUp,
+  UserPlus,
   Users,
   Zap,
 } from 'lucide-react';
@@ -35,6 +39,9 @@ import { useSound } from '../hooks/useSound';
 import { t } from '../i18n/translations';
 import {
   CollectionBoard,
+  CurrencyCode,
+  DailyChallengeItem,
+  DeadlineReminderLead,
   InterestCategory,
   LanguageCode,
   OpportunityMatch,
@@ -55,6 +62,7 @@ interface FeedViewProps {
   collectionBoards?: CollectionBoard[];
   language: LanguageCode;
   reducedMotion: boolean;
+  currency?: CurrencyCode;
   onSelectOpportunity: (id: string) => void;
   onToggleSave: (id: string) => void;
   onToggleCompare: (id: string) => void;
@@ -67,6 +75,14 @@ interface FeedViewProps {
   onOpenCalendar?: () => void;
   onClaimDailyCheckIn: () => void;
   onRedeemPerk: (perkId: PerkId) => void;
+  onCopyReferralLink?: () => void;
+  onSimulateFriendJoin?: () => void;
+  onOpenPortfolio?: () => void;
+  dailyChallenges?: DailyChallengeItem[];
+  deadlineReminders?: Record<string, DeadlineReminderLead>;
+  onSetDeadlineReminder?: (oppId: string, lead: DeadlineReminderLead) => void;
+  onClaimDailyChallenge?: (id: string) => void;
+  onOpenLeaderboard?: () => void;
   onToast?: (msg: string) => void;
 }
 
@@ -98,6 +114,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   collectionBoards = [],
   language,
   reducedMotion,
+  currency = 'INR',
   onSelectOpportunity,
   onToggleSave,
   onToggleCompare,
@@ -110,6 +127,14 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onOpenCalendar,
   onClaimDailyCheckIn,
   onRedeemPerk,
+  onCopyReferralLink,
+  onSimulateFriendJoin,
+  onOpenPortfolio,
+  dailyChallenges = [],
+  deadlineReminders = {},
+  onSetDeadlineReminder,
+  onClaimDailyChallenge,
+  onOpenLeaderboard,
   onToast,
 }) => {
   const { formatDate, themeDef } = useSettings();
@@ -213,10 +238,20 @@ export const FeedView: React.FC<FeedViewProps> = ({
   }, [filteredMatches, spotlight]);
 
   const topScore = matches[0]?.score ?? 0;
+  const referralCount = profile.referralCount ?? profile.referralHistory?.length ?? 0;
   const animRegistered = useCountUp(registeredIds.length);
   const animSaved = useCountUp(savedIds.length);
   const animPoints = useCountUp(profile.points);
   const animStreak = useCountUp(profile.streakDays);
+  const animReferrals = useCountUp(referralCount);
+
+  const referralUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/?ref=${profile.referralCode}`
+      : `/?ref=${profile.referralCode}`;
+  const whatsappInviteUrl = `https://wa.me/?text=${encodeURIComponent(
+    `Join me on Launchpad to discover verified hackathons, internships & workshops! Use my invite link for +50 Launch Points: ${referralUrl}`
+  )}`;
 
   return (
     <div className="space-y-8 pb-8">
@@ -386,12 +421,13 @@ export const FeedView: React.FC<FeedViewProps> = ({
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left: 4 Stat KPI Cards + Upcoming Timeline */}
         <div className="lg:col-span-7 space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
             {[
               { label: 'Registered', value: animRegistered, color: 'text-[#2DD4BF]' },
               { label: 'Saved Picks', value: animSaved, color: 'text-[#0EA5E9]' },
               { label: 'Launch Points', value: animPoints, color: 'text-[#FACC15]' },
               { label: 'Day Streak', value: `${animStreak}d`, color: 'text-[#F97316]' },
+              { label: 'Friends Invited', value: animReferrals, color: 'text-[#EC4899]' },
             ].map((stat) => (
               <div
                 key={stat.label}
@@ -520,6 +556,169 @@ export const FeedView: React.FC<FeedViewProps> = ({
         </div>
       </section>
 
+      {/* 1c. Quick Invite a Friend & Portfolio Strip */}
+      <section className="glass-surface rounded-2xl border border-slate-200/90 bg-white/85 p-4 sm:p-5 dark:border-slate-800/90 dark:bg-slate-900/70 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-sm font-display font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+              <UserPlus className="w-4 h-4 text-[#EC4899]" />
+              <span>Invite a Friend · +50 Launch Points</span>
+            </span>
+            <span className="rounded-full bg-[#EC4899]/15 px-2.5 py-0.5 font-mono-tabular text-[11px] font-bold text-[#DB2777] dark:text-[#F472B6]">
+              {referralCount} joined · +{referralCount * 50} pts earned
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-900/70 dark:text-[#94A3B8]">
+            <span className="truncate font-mono-tabular rounded-lg bg-slate-900/[0.04] px-2.5 py-1 dark:bg-white/[0.05]">
+              {referralUrl}
+            </span>
+            {profile.referralHistory && profile.referralHistory.length > 0 && (
+              <span className="text-[11px]">
+                Recent: {profile.referralHistory.slice(0, 2).map((r) => r.friendName).join(', ')}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={async () => {
+              play('save');
+              try {
+                await navigator.clipboard.writeText(referralUrl);
+              } catch {
+                // fallback ignored
+              }
+              onCopyReferralLink?.();
+            }}
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-900/15 bg-white px-3.5 text-xs font-semibold text-[#0F172A] hover:border-[#22D3EE] dark:border-white/15 dark:bg-white/5 dark:text-[#F8FAFC] whitespace-nowrap"
+          >
+            <Copy className="w-3.5 h-3.5" />
+            <span>Copy Link</span>
+          </button>
+
+          <a
+            href={whatsappInviteUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => play('tap')}
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#10B981] px-3.5 text-xs font-semibold text-white hover:brightness-110 transition whitespace-nowrap"
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            <span>WhatsApp</span>
+          </a>
+
+          {onSimulateFriendJoin && (
+            <button
+              type="button"
+              onClick={() => onSimulateFriendJoin()}
+              className="aurora-cta-bg min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold text-white shadow-sm hover:brightness-110 transition whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Friend Joins (+50 pts)</span>
+            </button>
+          )}
+
+          {onOpenPortfolio && (
+            <button
+              type="button"
+              onClick={() => {
+                play('tap');
+                onOpenPortfolio();
+              }}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#22D3EE]/40 bg-[#22D3EE]/10 px-3 text-xs font-semibold text-[#0891B2] dark:text-[#22D3EE] whitespace-nowrap"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>Portfolio</span>
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* 1d. Daily Challenges Strip (3 small tasks per day) */}
+      {dailyChallenges.length > 0 && (
+        <section className="glass-surface rounded-2xl border border-slate-200/90 bg-white/85 p-4 sm:p-5 dark:border-slate-800/90 dark:bg-slate-900/70 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Flame className="w-4 h-4 text-[#F97316]" />
+              <h2 className="font-display text-sm sm:text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                Today's 3 Daily Challenges
+              </h2>
+              <span className="font-mono-tabular text-xs font-semibold text-[#0D9488] dark:text-[#2DD4BF]">
+                {dailyChallenges.filter((d) => d.claimed).length}/3 done
+              </span>
+            </div>
+            {onOpenLeaderboard && (
+              <button
+                type="button"
+                onClick={() => {
+                  play('tap');
+                  onOpenLeaderboard();
+                }}
+                className="text-xs font-semibold text-[#0284C7] dark:text-[#38BDF8] hover:underline"
+              >
+                Leaderboard & Milestones
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {dailyChallenges.map((dc) => {
+              const ready = dc.progress >= dc.target && !dc.claimed;
+              const pct = Math.min(100, Math.round((dc.progress / dc.target) * 100));
+              return (
+                <div
+                  key={dc.id}
+                  className="rounded-xl border border-slate-200/80 bg-slate-900/[0.02] p-3.5 dark:border-white/10 dark:bg-white/[0.03] flex flex-col justify-between gap-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2 text-xs">
+                    <div>
+                      <div className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                        {dc.title}
+                      </div>
+                      <div className="mt-0.5 text-[11px] opacity-70">{dc.description}</div>
+                    </div>
+                    <span className="font-mono-tabular font-bold text-[#CA8A04] dark:text-[#FACC15] shrink-0">
+                      +{dc.rewardPoints} pts
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-900/10 dark:bg-white/10">
+                      <div
+                        className="aurora-cta-bg h-full rounded-full transition-all duration-500"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-mono-tabular opacity-70">
+                        {Math.min(dc.progress, dc.target)}/{dc.target}
+                      </span>
+                      {dc.claimed ? (
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#2DD4BF]">
+                          <Check className="w-3 h-3" /> Claimed
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!ready}
+                          onClick={() => onClaimDailyChallenge?.(dc.id)}
+                          className="aurora-cta-bg rounded-lg px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-35"
+                        >
+                          {ready ? 'Claim' : 'In progress'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* 2. Quick-Filter Strip directly on Home */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
         {(
@@ -609,18 +808,25 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 const isRegistered = regSet.has(opp.id);
 
                 return (
-                  <div className="glass-surface overflow-hidden rounded-3xl border border-slate-200/90 bg-white/90 shadow-md backdrop-blur-xl dark:border-slate-700/80 dark:bg-slate-900/75 grid grid-cols-1 lg:grid-cols-12 items-stretch">
+                  <motion.div
+                    whileHover={!reducedMotion ? { y: -6, scale: 1.01 } : undefined}
+                    transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                    className="glass-surface glow-border relative overflow-hidden rounded-3xl border-2 border-[#22D3EE]/40 bg-white/95 shadow-2xl backdrop-blur-2xl dark:border-[#22D3EE]/30 dark:bg-slate-900/85 grid grid-cols-1 lg:grid-cols-12 items-stretch"
+                  >
                     {/* Left Visual Panel */}
                     <button
                       type="button"
-                      onClick={() => onSelectOpportunity(opp.id)}
-                      className="lg:col-span-5 relative flex min-h-[210px] flex-col justify-between p-6 text-left text-white overflow-hidden"
+                      onClick={() => {
+                        play('cardOpen');
+                        onSelectOpportunity(opp.id);
+                      }}
+                      className="lg:col-span-5 relative flex min-h-[220px] flex-col justify-between p-6 text-left text-white overflow-hidden group"
                       style={{
                         background: `linear-gradient(135deg, ${cat.gradientFrom} 0%, ${cat.gradientTo} 100%)`,
                       }}
                     >
                       <svg
-                        className="absolute inset-0 h-full w-full opacity-25 mix-blend-overlay"
+                        className="absolute inset-0 h-full w-full opacity-35 mix-blend-overlay group-hover:scale-105 transition duration-700"
                         viewBox="0 0 360 220"
                         fill="none"
                         aria-hidden="true"
@@ -629,93 +835,96 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         <circle cx="300" cy="40" r="56" stroke="white" strokeWidth="1" strokeDasharray="5 5" />
                         <path d="M-20 180 Q 110 70 240 160 T 380 80" stroke="white" strokeWidth="1.5" />
                       </svg>
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#070B14]/85 via-[#070B14]/25 to-transparent" />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#070B14]/90 via-[#070B14]/30 to-transparent" />
 
                       <div className="relative z-10 flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/95">
-                          <CategoryIcon category={opp.category} className="w-4 h-4" />
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-black/40 px-3 py-1 text-xs font-semibold text-white/95 backdrop-blur-md border border-white/20">
+                          <CategoryIcon category={opp.category} className="w-4 h-4 text-[#22D3EE]" />
                           <span>{opp.category}</span>
                           <span aria-hidden="true">·</span>
                           <span className="capitalize">{opp.eventType}</span>
                         </span>
-                        <span className="font-mono-tabular text-xs font-semibold text-[#FACC15]">
+                        <span className="rounded-full bg-[#FACC15]/20 border border-[#FACC15]/40 px-2.5 py-0.5 font-mono-tabular text-xs font-bold text-[#FACC15] backdrop-blur-md">
                           {cd.label}
                         </span>
                       </div>
 
                       <div className="relative z-10 flex items-end justify-between gap-4 pt-8">
                         <div>
-                          <div className="text-xs text-white/80">
+                          <div className="text-xs text-white/85 font-medium">
                             {opp.city} · {opp.mode} · {opp.priceLabel}
                           </div>
-                          <div className="mt-1 inline-flex items-center gap-1.5 font-mono-tabular text-xs font-semibold text-[#2DD4BF]">
+                          <div className="mt-1 inline-flex items-center gap-1.5 font-mono-tabular text-xs font-bold text-[#2DD4BF]">
                             <Users className="w-3.5 h-3.5" />
                             <span>
                               {opp.registeredCount} joined · {spotsLeft} spots left
                             </span>
                           </div>
                         </div>
-                        <div className="rounded-2xl bg-black/35 p-1.5 backdrop-blur-md">
-                          <MatchRing score={spotlight.score} size={56} reducedMotion={reducedMotion} />
+                        <div className="rounded-2xl bg-black/50 p-2 backdrop-blur-xl border border-white/20 shadow-lg">
+                          <MatchRing score={spotlight.score} size={60} reducedMotion={reducedMotion} />
                         </div>
                       </div>
                     </button>
 
                     {/* Right Details & Actions */}
-                    <div className="lg:col-span-7 flex flex-col justify-between p-5 sm:p-6 gap-4">
+                    <div className="lg:col-span-7 flex flex-col justify-between p-6 sm:p-7 gap-5">
                       <div>
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-900/70 dark:text-[#94A3B8]">
-                          <span className="inline-flex items-center gap-1.5 font-medium text-[#0F172A] dark:text-slate-200">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-[#0F172A] dark:text-slate-200">
                             {opp.organiser.name}
                             {opp.organiser.verified && (
-                              <span className="inline-flex items-center gap-1 text-[#0D9488] dark:text-[#2DD4BF] font-semibold">
-                                <BadgeCheck className="w-3.5 h-3.5" />
+                              <span className="inline-flex items-center gap-1 text-[#0D9488] dark:text-[#2DD4BF] font-bold">
+                                <BadgeCheck className="w-4 h-4" />
                                 Verified
                               </span>
                             )}
                           </span>
-                          <span className="font-semibold text-[#0284C7] dark:text-[#38BDF8]">
-                            {spotlight.whyMatches}
+                          <span className="rounded-full bg-cyan-500/15 border border-cyan-500/30 px-3 py-0.5 font-semibold text-[#0284C7] dark:text-[#38BDF8]">
+                            ★ {spotlight.whyMatches}
                           </span>
                         </div>
 
                         <button
                           type="button"
-                          onClick={() => onSelectOpportunity(opp.id)}
-                          className="mt-2 text-left"
+                          onClick={() => {
+                            play('cardOpen');
+                            onSelectOpportunity(opp.id);
+                          }}
+                          className="mt-2.5 text-left group"
                         >
-                          <h3 className="font-display text-xl sm:text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC] hover:text-[#0284C7] dark:hover:text-[#38BDF8] transition-colors">
+                          <h3 className="font-display text-2xl sm:text-3xl font-bold text-[#0F172A] dark:text-[#F8FAFC] group-hover:text-[#22D3EE] transition-colors">
                             {opp.title}
                           </h3>
                         </button>
 
-                        <p className="mt-2 text-sm leading-relaxed text-slate-900/75 dark:text-slate-300">
+                        <p className="mt-2 text-sm leading-relaxed text-slate-900/80 dark:text-slate-300">
                           {opp.description}
                         </p>
 
                         {/* Transparent 4-part score bars */}
                         <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px] font-mono-tabular">
-                          <div className="rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.04] p-2.5">
+                          <div className="rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.04] p-3 border border-slate-900/10 dark:border-white/10">
                             <div className="text-slate-900/60 dark:text-[#94A3B8]">Interests</div>
-                            <div className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                            <div className="font-bold text-[#0F172A] dark:text-[#F8FAFC] text-xs">
                               {spotlight.breakdown.interests}/40
                             </div>
                           </div>
-                          <div className="rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.04] p-2.5">
+                          <div className="rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.04] p-3 border border-slate-900/10 dark:border-white/10">
                             <div className="text-slate-900/60 dark:text-[#94A3B8]">Skills</div>
-                            <div className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                            <div className="font-bold text-[#0F172A] dark:text-[#F8FAFC] text-xs">
                               {spotlight.breakdown.skills}/30
                             </div>
                           </div>
-                          <div className="rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.04] p-2.5">
+                          <div className="rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.04] p-3 border border-slate-900/10 dark:border-white/10">
                             <div className="text-slate-900/60 dark:text-[#94A3B8]">City</div>
-                            <div className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                            <div className="font-bold text-[#0F172A] dark:text-[#F8FAFC] text-xs">
                               {spotlight.breakdown.city}/15
                             </div>
                           </div>
-                          <div className="rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.04] p-2.5">
+                          <div className="rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.04] p-3 border border-slate-900/10 dark:border-white/10">
                             <div className="text-slate-900/60 dark:text-[#94A3B8]">Prefs</div>
-                            <div className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                            <div className="font-bold text-[#0F172A] dark:text-[#F8FAFC] text-xs">
                               {spotlight.breakdown.preferences}/15
                             </div>
                           </div>
@@ -725,7 +934,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/90 pt-4 dark:border-slate-800/90">
                         <div className="text-xs text-slate-900/70 dark:text-[#94A3B8]">
                           Skills fit:{' '}
-                          <span className="font-mono-tabular font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                          <span className="font-mono-tabular font-bold text-[#0F172A] dark:text-[#F8FAFC]">
                             {spotlight.matchedSkills.length}/{opp.requiredSkills.length || 1}
                           </span>
                           {spotlight.missingSkills.length > 0 && (
@@ -733,13 +942,16 @@ export const FeedView: React.FC<FeedViewProps> = ({
                           )}
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2.5">
                           <button
                             type="button"
-                            onClick={() => onToggleSave(opp.id)}
-                            className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition ${
+                            onClick={() => {
+                              play(isSaved ? 'chipDeselect' : 'save');
+                              onToggleSave(opp.id);
+                            }}
+                            className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border px-4 text-xs font-semibold transition ${
                               isSaved
-                                ? 'border-[#FACC15] bg-[#FACC15]/15 text-[#CA8A04] dark:text-[#FACC15]'
+                                ? 'border-[#FACC15] bg-[#FACC15]/20 text-[#CA8A04] dark:text-[#FACC15]'
                                 : 'border-slate-900/15 bg-white text-[#0F172A] dark:border-slate-700/90 dark:bg-white/5 dark:text-[#F8FAFC]'
                             }`}
                           >
@@ -749,8 +961,11 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
                           <button
                             type="button"
-                            onClick={() => onSelectOpportunity(opp.id)}
-                            className="aurora-cta-bg min-h-[44px] inline-flex items-center gap-1.5 rounded-xl px-5 text-xs font-semibold text-white shadow-md hover:brightness-110 whitespace-nowrap"
+                            onClick={() => {
+                              play('cardOpen');
+                              onSelectOpportunity(opp.id);
+                            }}
+                            className="aurora-cta-bg min-h-[44px] inline-flex items-center gap-1.5 rounded-xl px-6 text-xs font-bold text-white shadow-lg shadow-cyan-500/25 hover:brightness-110 whitespace-nowrap"
                           >
                             <span>
                               {isRegistered ? 'View Pass & Details' : t(language, 'participate')}
@@ -760,7 +975,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         </div>
                       </div>
                     </div>
-                  </div>
+                  </motion.div>
                 );
               })()}
             </section>
@@ -912,7 +1127,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     isCompared={cmpSet.has(m.opportunity.id)}
                     language={language}
                     reducedMotion={reducedMotion}
+                    currency={currency}
                     collectionBoards={collectionBoards}
+                    deadlineReminder={deadlineReminders[m.opportunity.id]}
+                    onSetDeadlineReminder={onSetDeadlineReminder}
                     onAddToBoard={onAddToBoard}
                     onSelect={onSelectOpportunity}
                     onToggleSave={onToggleSave}
@@ -1001,7 +1219,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     language={language}
                     enableSwipe={true}
                     reducedMotion={reducedMotion}
+                    currency={currency}
                     collectionBoards={collectionBoards}
+                    deadlineReminder={deadlineReminders[m.opportunity.id]}
+                    onSetDeadlineReminder={onSetDeadlineReminder}
                     onAddToBoard={onAddToBoard}
                     onSelect={onSelectOpportunity}
                     onToggleSave={onToggleSave}

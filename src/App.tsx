@@ -14,11 +14,15 @@ import {
   Command,
   Compass,
   FileText,
+  Flame,
   FolderKanban,
+  Gift,
   GitCompare,
+  Globe,
   HelpCircle,
   Home,
   Inbox,
+  Megaphone,
   Menu,
   MessageSquareHeart,
   Moon,
@@ -31,6 +35,7 @@ import {
   Users,
   Volume2,
   VolumeX,
+  Wallet,
   X,
 } from 'lucide-react';
 import { AnimatedSplash } from './components/AnimatedSplash';
@@ -59,23 +64,38 @@ import {
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { SettingsProvider, useSettings } from './context/SettingsContext';
 import { BADGE_DEFINITIONS, LAUNCH_PERKS } from './data/categories';
+import {
+  INITIAL_ADMIN_REVENUE,
+  INITIAL_AMBASSADOR_APPLICATION,
+} from './data/earningData';
 import { INITIAL_OPPORTUNITIES } from './data/opportunities';
+import { INITIAL_ORGANISER_APPLICANTS } from './data/socialData';
 import { useSound } from './hooks/useSound';
 import { t } from './i18n/translations';
 import {
   ActivePage,
+  AdminPromotionItem,
   AllSettings,
+  AmbassadorApplication,
   AppState,
+  CurrencyCode,
+  DailyChallengeItem,
+  DeadlineReminderLead,
   FeedbackSubmission,
   Opportunity,
   OrganiserInfo,
+  OrganiserPlanTier,
   PerkId,
+  RedeemedCoupon,
   RegistrationRecord,
+  RewardStoreItem,
   SavedCollectionId,
   SavedFilterPreset,
   UserProfile,
+  WalletTransaction,
 } from './types/launchpad';
-import { scoreOpportunity } from './utils/matching';
+import { CertificateModal } from './components/CertificateModal';
+import { scoreOpportunity, getUserRank } from './utils/matching';
 import { DEFAULT_APP_STATE, storageRepository } from './utils/storage';
 
 // Lazy-load secondary Launchpad 2.0 pages
@@ -126,6 +146,18 @@ const NotFoundPage = lazy(() =>
 const AdminPortalPage = lazy(() =>
   import('./components/AdminPortalPage').then((m) => ({ default: m.AdminPortalPage }))
 );
+const PortfolioPage = lazy(() =>
+  import('./components/PortfolioPage').then((m) => ({ default: m.PortfolioPage }))
+);
+const WalletPage = lazy(() =>
+  import('./components/WalletPage').then((m) => ({ default: m.WalletPage }))
+);
+const RewardsStorePage = lazy(() =>
+  import('./components/RewardsStorePage').then((m) => ({ default: m.RewardsStorePage }))
+);
+const AmbassadorPage = lazy(() =>
+  import('./components/AmbassadorPage').then((m) => ({ default: m.AmbassadorPage }))
+);
 
 function AppShell({
   state,
@@ -134,7 +166,7 @@ function AppShell({
   state: AppState;
   setState: React.Dispatch<React.SetStateAction<AppState>>;
 }) {
-  const { settings, resolvedTheme, toggleDaybreakWithReveal } = useSettings();
+  const { settings, resolvedTheme, toggleDaybreakWithReveal, setThemeWithReveal } = useSettings();
   const { play, toggleMute } = useSound();
 
   const [splashActive, setSplashActive] = useState(() => !sessionStorage.getItem('lp3_splash_seen'));
@@ -154,22 +186,80 @@ function AppShell({
   const [toast, setToast] = useState<{ message: string; undoId?: string } | null>(null);
   const [sharedOppIds, setSharedOppIds] = useState<string[]>([]);
   const [referralAwarded, setReferralAwarded] = useState(false);
+  const [selectedCertificateReg, setSelectedCertificateReg] = useState<RegistrationRecord | null>(null);
+  const [sharedPortfolioUser, setSharedPortfolioUser] = useState<string | null>(null);
+  const [streakPopoverOpen, setStreakPopoverOpen] = useState(false);
 
   const gChordTimerRef = useRef<number | null>(null);
   const gChordActiveRef = useRef(false);
+  const prevLevelRef = useRef(Math.floor(state.profile.points / 100) + 1);
 
   const reducedMotion =
     settings.animations.motionLevel !== 'full' || settings.accessibility.reducedMotion;
   const confettiEnabled = settings.animations.confetti && !reducedMotion;
 
-  // Support URL deep-link ?opportunity=...
+  // Support URL deep-links: ?opportunity=, ?portfolio=, ?cert=, ?ref=
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const oppId = params.get('opportunity');
+    const portfolioUser = params.get('portfolio');
+    const certParam = params.get('cert');
+    const refParam = params.get('ref');
+
     if (oppId) {
       setOnboardingScreen('app');
       setSelectedOpportunityId(oppId);
     }
+
+    if (portfolioUser) {
+      setOnboardingScreen('app');
+      setActivePage('portfolio');
+      setSharedPortfolioUser(portfolioUser);
+    }
+
+    if (certParam) {
+      const matchedReg = state.registrations.find(
+        (r) =>
+          (r.certificateId && r.certificateId.toLowerCase() === certParam.toLowerCase()) ||
+          (r.ticketCode && r.ticketCode.toLowerCase() === certParam.toLowerCase())
+      );
+      if (matchedReg) {
+        setOnboardingScreen('app');
+        setActivePage('portfolio');
+        setSelectedCertificateReg(matchedReg);
+      }
+    }
+
+    if (refParam) {
+      const seenRefKey = `lp3_ref_claimed_${refParam}`;
+      if (!sessionStorage.getItem(seenRefKey)) {
+        sessionStorage.setItem(seenRefKey, '1');
+        setState((prev) => {
+          const nextPoints = prev.profile.points + 50;
+          return {
+            ...prev,
+            profile: {
+              ...prev.profile,
+              points: nextPoints,
+              rank: getUserRank(nextPoints),
+            },
+            notifications: [
+              {
+                id: `notif-ref-${Date.now()}`,
+                type: 'badge',
+                title: 'Referral Bonus Applied! (+50 pts)',
+                body: `Welcome via invite code ${refParam}. You received +50 Launch Points.`,
+                timestampISO: new Date().toISOString(),
+                read: false,
+              },
+              ...prev.notifications,
+            ],
+          };
+        });
+      }
+    }
+    // Run once on mount for URL deep-links
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const showToast = useCallback((message: string, undoId?: string) => {
@@ -179,10 +269,29 @@ function AppShell({
     }, 3600);
   }, []);
 
+  // Celebrate every level-up automatically with confetti + levelUp sound (respecting Settings)
+  useEffect(() => {
+    const nextLevel = Math.floor(state.profile.points / 100) + 1;
+    if (nextLevel > prevLevelRef.current) {
+      play('levelUp');
+      if (confettiEnabled) {
+        confetti({
+          particleCount: 95,
+          spread: 80,
+          origin: { y: 0.6 },
+          colors: ['#7C3AED', '#22D3EE', '#2DD4BF', '#FACC15', '#EC4899'],
+        });
+      }
+      showToast(`Level Up! Welcome to Level ${nextLevel} Explorer`);
+    }
+    prevLevelRef.current = nextLevel;
+  }, [state.profile.points, confettiEnabled, play, showToast]);
+
   const navigateTo = useCallback(
     (page: ActivePage) => {
       setActivePage(page);
       setMobileMoreOpen(false);
+      setStreakPopoverOpen(false);
       play('warp');
     },
     [play]
@@ -208,6 +317,7 @@ function AppShell({
         setMobileMoreOpen(false);
         setCopilotOpen(false);
         setSelectedOpportunityId(null);
+        setSelectedCertificateReg(null);
         return;
       }
 
@@ -339,11 +449,23 @@ function AppShell({
       nextProfile: {
         ...currentProfile,
         points: nextPoints,
+        rank: getUserRank(nextPoints),
         unlockedBadges: Array.from(currentSet),
       },
       unlockedNew: newlyUnlocked,
     };
   };
+
+  const advanceDailyChallenges = (
+    list: DailyChallengeItem[] | undefined,
+    actionType: DailyChallengeItem['actionType'],
+    delta = 1
+  ): DailyChallengeItem[] =>
+    (list || []).map((dc) =>
+      dc.actionType === actionType && !dc.claimed
+        ? { ...dc, progress: Math.min(dc.target, dc.progress + delta) }
+        : dc
+    );
 
   const handleOpenOpportunity = (id: string) => {
     play('cardOpen');
@@ -351,8 +473,25 @@ function AppShell({
     setState((prev) => ({
       ...prev,
       recentlyViewedIds: [id, ...prev.recentlyViewedIds.filter((x) => x !== id)].slice(0, 14),
+      dailyChallenges: advanceDailyChallenges(prev.dailyChallenges, 'explore', 1),
     }));
   };
+
+  const makeTx = (
+    type: 'earn' | 'spend',
+    category: WalletTransaction['category'],
+    title: string,
+    amountPoints: number,
+    meta?: string
+  ): WalletTransaction => ({
+    id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    type,
+    category,
+    title,
+    amountPoints: type === 'spend' ? -Math.abs(amountPoints) : Math.abs(amountPoints),
+    timestampISO: new Date().toISOString(),
+    meta,
+  });
 
   const handleToggleSave = (id: string) => {
     setState((prev) => {
@@ -371,12 +510,23 @@ function AppShell({
           ? { ...ch, progress: Math.max(ch.progress, nextSaved.length) }
           : ch
       );
+      const nextDaily = exists
+        ? prev.dailyChallenges
+        : advanceDailyChallenges(prev.dailyChallenges, 'save', 1);
+      const nextTxs = exists
+        ? prev.walletTransactions || []
+        : [
+            makeTx('earn', 'mission', 'Saved an opportunity', 10, 'Discovery reward'),
+            ...(prev.walletTransactions || []),
+          ];
       showToast(exists ? 'Removed from Saved' : 'Saved! (+10 pts)');
       return {
         ...prev,
         savedIds: nextSaved,
         profile: nextProfile,
         challenges: nextChallenges,
+        dailyChallenges: nextDaily,
+        walletTransactions: nextTxs,
       };
     });
   };
@@ -472,6 +622,11 @@ function AppShell({
         profile: nextProfile,
         notifications: [newNotif, ...prev.notifications],
         challenges: nextChallenges,
+        dailyChallenges: advanceDailyChallenges(prev.dailyChallenges, 'apply', 1),
+        walletTransactions: [
+          makeTx('earn', 'attendance', `Registered: ${record.opportunityTitle}`, 40, 'Event RSVP'),
+          ...(prev.walletTransactions || []),
+        ],
       };
     });
   };
@@ -486,30 +641,329 @@ function AppShell({
     showToast('Registration cancelled');
   };
 
+  const handleCompleteRegistration = (regId: string) => {
+    const existing = state.registrations.find((r) => r.id === regId);
+    if (!existing || existing.status === 'completed') return;
+
+    const matchedOpp = allOpportunities.find((o) => o.id === existing.opportunityId);
+    const certId =
+      existing.certificateId ||
+      `LP-CERT-${Math.random().toString(36).slice(2, 6).toUpperCase()}-${Date.now()
+        .toString()
+        .slice(-4)}`;
+    const completedRecord: RegistrationRecord = {
+      ...existing,
+      status: 'completed',
+      completedAtISO: new Date().toISOString(),
+      certificateId: certId,
+      organiserName: existing.organiserName || matchedOpp?.organiser.name,
+    };
+
+    setState((prev) => {
+      const { nextProfile } = awardPointsAndBadges(prev.profile, 50);
+      return {
+        ...prev,
+        profile: nextProfile,
+        registrations: prev.registrations.map((r) =>
+          r.id === regId ? completedRecord : r
+        ),
+        walletTransactions: [
+          makeTx(
+            'earn',
+            'attendance',
+            `Completed: ${existing.opportunityTitle}`,
+            50,
+            `Verified cert ${certId}`
+          ),
+          ...(prev.walletTransactions || []),
+        ],
+        notifications: [
+          {
+            id: `notif-cert-${Date.now()}`,
+            type: 'badge',
+            title: `Verified Certificate Unlocked: ${existing.opportunityTitle}`,
+            body: `Credential ${certId} is now live on your Public Portfolio (+50 Launch Points).`,
+            timestampISO: new Date().toISOString(),
+            read: false,
+            opportunityId: existing.opportunityId,
+          },
+          ...prev.notifications,
+        ],
+      };
+    });
+
+    play('badge');
+    if (confettiEnabled) {
+      confetti({
+        particleCount: 65,
+        spread: 70,
+        origin: { y: 0.65 },
+        colors: ['#22D3EE', '#7C3AED', '#2DD4BF', '#FACC15'],
+      });
+    }
+    setSelectedCertificateReg(completedRecord);
+    showToast(`Completed! Verified certificate ${certId} unlocked (+50 pts)`);
+  };
+
   const handleClaimDailyCheckIn = () => {
     const todayKey = new Date().toISOString().slice(0, 10);
     setState((prev) => {
       if (prev.profile.lastCheckInDate === todayKey) return prev;
       const nextStreak = prev.profile.streakDays + 1;
+      const claimedMilestones = prev.profile.streakMilestonesClaimed || [];
+      const milestoneRewards: { days: number; bonus: number }[] = [
+        { days: 3, bonus: 30 },
+        { days: 7, bonus: 75 },
+        { days: 30, bonus: 200 },
+      ];
+      let milestoneBonus = 0;
+      const newlyClaimed: number[] = [];
+      for (const m of milestoneRewards) {
+        if (nextStreak >= m.days && !claimedMilestones.includes(m.days)) {
+          milestoneBonus += m.bonus;
+          newlyClaimed.push(m.days);
+        }
+      }
+
+      const totalAward = 15 + milestoneBonus;
       const { nextProfile, unlockedNew } = awardPointsAndBadges(
         {
           ...prev.profile,
           lastCheckInDate: todayKey,
           streakDays: nextStreak,
+          streakMilestonesClaimed: [...claimedMilestones, ...newlyClaimed],
         },
-        15
+        totalAward
       );
       play(nextStreak >= 30 ? 'streak30' : nextStreak >= 7 ? 'streak7' : 'streak3');
       if (confettiEnabled) {
         confetti({
-          particleCount: unlockedNew ? 65 : 35,
-          spread: 60,
+          particleCount: unlockedNew || milestoneBonus > 0 ? 75 : 40,
+          spread: 65,
           origin: { y: 0.7 },
         });
       }
-      showToast('Daily check-in claimed! +15 Launch Points');
-      return { ...prev, profile: nextProfile };
+      showToast(
+        milestoneBonus > 0
+          ? `${nextStreak}-day streak milestone! +${totalAward} Launch Points`
+          : `Daily check-in claimed! +15 Launch Points (${nextStreak}d streak)`
+      );
+      return {
+        ...prev,
+        profile: nextProfile,
+        walletTransactions: [
+          makeTx(
+            'earn',
+            'streak',
+            milestoneBonus > 0
+              ? `${nextStreak}-Day Launch Streak Milestone`
+              : `Daily Check-In (${nextStreak}d streak)`,
+            totalAward,
+            'Streak bonus'
+          ),
+          ...(prev.walletTransactions || []),
+        ],
+        notifications:
+          milestoneBonus > 0
+            ? [
+                {
+                  id: `notif-streak-${Date.now()}`,
+                  type: 'badge',
+                  title: `${nextStreak}-Day Streak Milestone Bonus! (+${milestoneBonus} pts)`,
+                  body: `Consistency pays off! You unlocked ${newlyClaimed.join(', ')}-day streak bonus points.`,
+                  timestampISO: new Date().toISOString(),
+                  read: false,
+                },
+                ...prev.notifications,
+              ]
+            : prev.notifications,
+      };
     });
+  };
+
+  const handleSetDeadlineReminder = (oppId: string, lead: DeadlineReminderLead) => {
+    const opp = allOpportunities.find((o) => o.id === oppId);
+    const label = lead === '1d' ? '1 day before' : '1 hour before';
+    setState((prev) => ({
+      ...prev,
+      deadlineReminders: { ...(prev.deadlineReminders || {}), [oppId]: lead },
+      dailyChallenges: advanceDailyChallenges(prev.dailyChallenges, 'remind', 1),
+      notifications: [
+        {
+          id: `notif-rem-${Date.now()}`,
+          type: 'reminder',
+          title: `Reminder active (${label})`,
+          body: opp
+            ? `We'll remind you ${label} the deadline for ${opp.title}.`
+            : `Deadline reminder saved (${label}).`,
+          timestampISO: new Date().toISOString(),
+          read: false,
+          opportunityId: oppId,
+        },
+        ...prev.notifications,
+      ],
+    }));
+    showToast(`Reminder set for ${label} deadline`);
+  };
+
+  const handleClaimDailyChallenge = (dailyId: string) => {
+    setState((prev) => {
+      const target = (prev.dailyChallenges || []).find((d) => d.id === dailyId);
+      if (!target || target.claimed || target.progress < target.target) return prev;
+      const { nextProfile } = awardPointsAndBadges(prev.profile, target.rewardPoints);
+      play('badge');
+      if (confettiEnabled) {
+        confetti({
+          particleCount: 55,
+          spread: 65,
+          origin: { y: 0.65 },
+          colors: ['#F97316', '#FACC15', '#2DD4BF', '#22D3EE'],
+        });
+      }
+      showToast(`Daily challenge completed! +${target.rewardPoints} Launch Points`);
+      return {
+        ...prev,
+        profile: nextProfile,
+        dailyChallenges: (prev.dailyChallenges || []).map((d) =>
+          d.id === dailyId ? { ...d, claimed: true } : d
+        ),
+        walletTransactions: [
+          makeTx('earn', 'mission', `Daily Challenge: ${target.title}`, target.rewardPoints, 'Daily task'),
+          ...(prev.walletTransactions || []),
+        ],
+      };
+    });
+  };
+
+  const handleUnlockOrganiserPro = () => {
+    setState((prev) => ({
+      ...prev,
+      organiserProUnlocked: true,
+      organiserPlanTier: prev.organiserPlanTier === 'institution' ? 'institution' : 'pro',
+    }));
+    play('levelUp');
+    if (confettiEnabled) {
+      confetti({
+        particleCount: 70,
+        spread: 70,
+        origin: { y: 0.6 },
+        colors: ['#FACC15', '#F97316', '#22D3EE', '#7C3AED'],
+      });
+    }
+    showToast('Organiser Pro Analytics unlocked!');
+  };
+
+  const handleUpgradeOrganiserPlan = (tier: OrganiserPlanTier) => {
+    setState((prev) => ({
+      ...prev,
+      organiserPlanTier: tier,
+      organiserProUnlocked: tier !== 'free',
+    }));
+    if (tier !== 'free') {
+      play('levelUp');
+      if (confettiEnabled) {
+        confetti({
+          particleCount: 80,
+          spread: 75,
+          origin: { y: 0.6 },
+          colors: ['#22D3EE', '#7C3AED', '#2DD4BF', '#FACC15'],
+        });
+      }
+    } else {
+      play('tap');
+    }
+  };
+
+  const handleUpdateApplicantStatus = (applicantId: string, status: 'accepted' | 'rejected') => {
+    setState((prev) => {
+      const list = prev.organiserApplicants || INITIAL_ORGANISER_APPLICANTS;
+      return {
+        ...prev,
+        organiserApplicants: list.map((a) => (a.id === applicantId ? { ...a, status } : a)),
+      };
+    });
+    showToast(`Applicant marked ${status}`);
+  };
+
+  const handleCheckInApplicant = (ticketCodeOrId: string, opportunityId: string): boolean => {
+    const query = ticketCodeOrId.trim().toLowerCase();
+    const list = state.organiserApplicants || INITIAL_ORGANISER_APPLICANTS;
+    const matchedApp = list.find(
+      (a) =>
+        a.id.toLowerCase() === query ||
+        a.ticketCode.toLowerCase() === query
+    );
+
+    const matchedReg = !matchedApp
+      ? state.registrations.find(
+          (r) =>
+            r.status !== 'cancelled' &&
+            ((r.ticketCode && r.ticketCode.toLowerCase() === query) ||
+              `reg-app-${r.id}`.toLowerCase() === query)
+        )
+      : undefined;
+
+    if (!matchedApp && !matchedReg) {
+      return false;
+    }
+
+    setState((prev) => {
+      const currentList = prev.organiserApplicants || INITIAL_ORGANISER_APPLICANTS;
+      const { nextProfile } = awardPointsAndBadges(prev.profile, 35);
+      let nextApplicants = currentList;
+      let nextRegistrations = prev.registrations;
+
+      if (matchedApp) {
+        nextApplicants = currentList.map((a) =>
+          a.id === matchedApp.id ? { ...a, checkedIn: true, status: 'accepted' } : a
+        );
+      } else if (matchedReg) {
+        nextRegistrations = prev.registrations.map((r) =>
+          r.id === matchedReg.id ? { ...r, status: 'completed', completedAtISO: new Date().toISOString() } : r
+        );
+        nextApplicants = [
+          {
+            id: `reg-app-${matchedReg.id}`,
+            opportunityId: matchedReg.opportunityId || opportunityId,
+            opportunityTitle: matchedReg.opportunityTitle,
+            name: matchedReg.sharedFields.name,
+            email: matchedReg.sharedFields.email,
+            phone: matchedReg.sharedFields.phone,
+            city: matchedReg.sharedFields.city,
+            skills: matchedReg.sharedFields.skills,
+            status: 'accepted',
+            checkedIn: true,
+            ticketCode: matchedReg.ticketCode || ticketCodeOrId.toUpperCase(),
+            appliedAtISO: matchedReg.registeredAtISO,
+            priorityBoosted: matchedReg.priorityBoosted,
+          },
+          ...currentList,
+        ];
+      }
+
+      return {
+        ...prev,
+        profile: nextProfile,
+        organiserApplicants: nextApplicants,
+        registrations: nextRegistrations,
+        walletTransactions: [
+          makeTx('earn', 'attendance', 'QR Check-In Verified', 35, 'Event attendance'),
+          ...(prev.walletTransactions || []),
+        ],
+      };
+    });
+
+    if (confettiEnabled) {
+      confetti({
+        particleCount: 60,
+        spread: 65,
+        origin: { y: 0.65 },
+        colors: ['#2DD4BF', '#22D3EE', '#FACC15'],
+      });
+    }
+    const attendeeName = matchedApp?.name || matchedReg?.sharedFields.name || 'Attendee';
+    showToast(`${attendeeName} checked in via QR! +35 Launch Points`);
+    return true;
   };
 
   const handleRedeemPerk = (perkId: PerkId) => {
@@ -556,6 +1010,232 @@ function AppShell({
           redeemedPerks: nextRedeemed,
           priorityPassBalance: nextPassBalance,
         },
+        walletTransactions: [
+          makeTx('spend', 'reward', `Unlocked Perk: ${perk.name}`, perk.cost, 'Perks vault'),
+          ...(prev.walletTransactions || []),
+        ],
+      };
+    });
+  };
+
+  const handleChangeCurrency = (currency: CurrencyCode) => {
+    setState((prev) => ({ ...prev, currency }));
+  };
+
+  const handleRedeemReward = (item: RewardStoreItem) => {
+    if (state.profile.points < item.costPoints) {
+      play('warning');
+      showToast(`Need ${item.costPoints - state.profile.points} more Launch Points`);
+      return;
+    }
+
+    let createdCouponCode: string | null = null;
+
+    setState((prev) => {
+      if (prev.profile.points < item.costPoints) return prev;
+      const nextPoints = prev.profile.points - item.costPoints;
+      const nextUnlockedThemes =
+        item.category === 'theme' && item.themeId
+          ? Array.from(new Set([...(prev.profile.unlockedThemes || []), item.themeId]))
+          : prev.profile.unlockedThemes;
+      const nextUnlockedFrames =
+        item.category === 'frame' && item.frameId
+          ? Array.from(new Set([...(prev.profile.unlockedFrames || []), item.frameId]))
+          : prev.profile.unlockedFrames;
+      const nextActiveFrame =
+        item.category === 'frame' && item.frameId
+          ? item.frameId
+          : prev.profile.activeAvatarFrame;
+      const nextStoreCerts =
+        item.category === 'certificate' && item.certificateTitle
+          ? Array.from(new Set([...(prev.profile.unlockedStoreCerts || []), item.certificateTitle]))
+          : prev.profile.unlockedStoreCerts;
+
+      let nextCoupons: RedeemedCoupon[] = prev.redeemedCoupons || [];
+      if (item.category === 'coupon') {
+        createdCouponCode = `${item.couponCodePrefix || 'LP'}-${Math.random()
+          .toString(36)
+          .slice(2, 6)
+          .toUpperCase()}`;
+        nextCoupons = [
+          {
+            id: `cpn-${Date.now()}`,
+            itemId: item.id,
+            title: item.title,
+            partnerName: item.partnerName || 'Launchpad Partner',
+            code: createdCouponCode,
+            redeemedAtISO: new Date().toISOString(),
+          },
+          ...nextCoupons,
+        ];
+      }
+
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          points: nextPoints,
+          rank: getUserRank(nextPoints),
+          unlockedThemes: nextUnlockedThemes,
+          unlockedFrames: nextUnlockedFrames,
+          activeAvatarFrame: nextActiveFrame,
+          unlockedStoreCerts: nextStoreCerts,
+        },
+        redeemedRewardIds: Array.from(new Set([...(prev.redeemedRewardIds || []), item.id])),
+        redeemedCoupons: nextCoupons,
+        walletTransactions: [
+          makeTx(
+            'spend',
+            'reward',
+            `Redeemed: ${item.title}`,
+            item.costPoints,
+            createdCouponCode ? `Code ${createdCouponCode}` : 'Rewards Store'
+          ),
+          ...(prev.walletTransactions || []),
+        ],
+      };
+    });
+
+    if (item.category === 'theme' && item.themeId) {
+      setThemeWithReveal(item.themeId);
+    }
+
+    play('levelUp');
+    if (confettiEnabled) {
+      confetti({
+        particleCount: 85,
+        spread: 75,
+        origin: { y: 0.62 },
+        colors: ['#FACC15', '#22D3EE', '#2DD4BF', '#EC4899', '#7C3AED'],
+      });
+    }
+
+    showToast(
+      createdCouponCode
+        ? `Unlocked ${item.title}! Promo code: ${createdCouponCode}`
+        : `Unlocked & applied ${item.title}! (-${item.costPoints} pts)`
+    );
+  };
+
+  const handleApplyUnlockedReward = (item: RewardStoreItem) => {
+    if (item.category === 'theme' && item.themeId) {
+      setThemeWithReveal(item.themeId);
+      play('success');
+      showToast(`Applied ${item.title}`);
+    } else if (item.category === 'frame' && item.frameId) {
+      setState((prev) => ({
+        ...prev,
+        profile: { ...prev.profile, activeAvatarFrame: item.frameId },
+      }));
+      play('success');
+      showToast(`Equipped ${item.title}`);
+    }
+  };
+
+  const handleSubmitAmbassador = (
+    data: Omit<AmbassadorApplication, 'status' | 'submittedAtISO'>
+  ) => {
+    const submittedAtISO = new Date().toISOString();
+    setState((prev) => {
+      const { nextProfile } = awardPointsAndBadges(prev.profile, 75, 'community-star');
+      return {
+        ...prev,
+        profile: nextProfile,
+        ambassadorApplication: {
+          ...data,
+          status: 'approved',
+          submittedAtISO,
+        },
+        walletTransactions: [
+          makeTx(
+            'earn',
+            'ambassador',
+            `Joined Ambassador Program (${data.tier})`,
+            75,
+            data.collegeOrOrg
+          ),
+          ...(prev.walletTransactions || []),
+        ],
+        notifications: [
+          {
+            id: `notif-amb-${Date.now()}`,
+            type: 'badge',
+            title: `Ambassador Activated: ${data.tier}!`,
+            body: `Welcome aboard for ${data.collegeOrOrg} (${data.city}). +75 Launch Points credited!`,
+            timestampISO: submittedAtISO,
+            read: false,
+          },
+          ...prev.notifications,
+        ],
+      };
+    });
+
+    play('levelUp');
+    if (confettiEnabled) {
+      confetti({
+        particleCount: 80,
+        spread: 72,
+        origin: { y: 0.6 },
+        colors: ['#7C3AED', '#22D3EE', '#FACC15', '#2DD4BF'],
+      });
+    }
+    showToast(`Ambassador track activated (${data.tier})! +75 Launch Points`);
+  };
+
+  const handleUpdateAdminPlan = (
+    planId: OrganiserPlanTier,
+    patch: { priceInr: number; features: string[]; subscribers: number }
+  ) => {
+    setState((prev) => {
+      const current = prev.adminRevenue || INITIAL_ADMIN_REVENUE;
+      return {
+        ...prev,
+        adminRevenue: {
+          ...current,
+          plans: current.plans.map((pl) =>
+            pl.id === planId
+              ? {
+                  ...pl,
+                  priceInr: patch.priceInr,
+                  features: patch.features,
+                  subscribers: patch.subscribers,
+                }
+              : pl
+          ),
+        },
+      };
+    });
+  };
+
+  const handleUpdateAdminPromotion = (
+    promoId: string,
+    patch: { status?: AdminPromotionItem['status']; priceInr?: number; scheduledDate?: string }
+  ) => {
+    setState((prev) => {
+      const current = prev.adminRevenue || INITIAL_ADMIN_REVENUE;
+      return {
+        ...prev,
+        adminRevenue: {
+          ...current,
+          promotions: current.promotions.map((pr) =>
+            pr.id === promoId ? { ...pr, ...patch } : pr
+          ),
+        },
+      };
+    });
+  };
+
+  const handleModeratePayout = (payoutId: string, status: 'approved' | 'rejected') => {
+    setState((prev) => {
+      const current = prev.adminRevenue || INITIAL_ADMIN_REVENUE;
+      return {
+        ...prev,
+        adminRevenue: {
+          ...current,
+          payouts: current.payouts.map((pay) =>
+            pay.id === payoutId ? { ...pay, status } : pay
+          ),
+        },
       };
     });
   };
@@ -570,13 +1250,84 @@ function AppShell({
   };
 
   const handleReferralCopied = () => {
-    if (referralAwarded) return;
+    if (referralAwarded) {
+      showToast('Referral invite link copied!');
+      return;
+    }
     setReferralAwarded(true);
     setState((prev) => {
       const { nextProfile } = awardPointsAndBadges(prev.profile, 25, 'community-star');
-      return { ...prev, profile: nextProfile };
+      return {
+        ...prev,
+        profile: nextProfile,
+        walletTransactions: [
+          makeTx('earn', 'referral', 'Shared Launchpad invite link', 25, 'Referral share'),
+          ...(prev.walletTransactions || []),
+        ],
+      };
     });
     showToast('Invite link copied! +25 Launch Points earned');
+  };
+
+  const handleFriendJoinedReferral = (customFriend?: string) => {
+    const sampleFriends = [
+      { name: 'Ananya Verma', city: 'Mumbai' },
+      { name: 'Vikram Nair', city: 'Hyderabad' },
+      { name: 'Sanya Kapoor', city: 'Delhi NCR' },
+      { name: 'Dev Joshi', city: 'Pune' },
+      { name: 'Ishaan Rao', city: 'Bengaluru' },
+    ];
+    const currentCount =
+      state.profile.referralCount ?? state.profile.referralHistory?.length ?? 0;
+    const picked = sampleFriends[currentCount % sampleFriends.length];
+    const friendName = customFriend || picked.name;
+    const friendCity = picked.city;
+
+    setState((prev) => {
+      const prevCount = prev.profile.referralCount ?? prev.profile.referralHistory?.length ?? 0;
+      const newEntry = {
+        id: `ref-${Date.now()}`,
+        friendName,
+        city: friendCity,
+        joinedAtISO: new Date().toISOString(),
+        bonusPoints: 50,
+      };
+      const { nextProfile } = awardPointsAndBadges(prev.profile, 50, 'community-star');
+      return {
+        ...prev,
+        profile: {
+          ...nextProfile,
+          referralCount: prevCount + 1,
+          referralHistory: [newEntry, ...(prev.profile.referralHistory || [])],
+        },
+        walletTransactions: [
+          makeTx('earn', 'referral', `Friend Joined: ${friendName} (${friendCity})`, 50, 'Referral bonus'),
+          ...(prev.walletTransactions || []),
+        ],
+        notifications: [
+          {
+            id: `notif-refjoin-${Date.now()}`,
+            type: 'badge',
+            title: `${friendName} joined via your invite!`,
+            body: `You both earned +50 Launch Points. Total friends invited: ${prevCount + 1}.`,
+            timestampISO: new Date().toISOString(),
+            read: false,
+          },
+          ...prev.notifications,
+        ],
+      };
+    });
+
+    play('levelUp');
+    if (confettiEnabled) {
+      confetti({
+        particleCount: 60,
+        spread: 68,
+        origin: { y: 0.65 },
+        colors: ['#EC4899', '#22D3EE', '#FACC15', '#2DD4BF'],
+      });
+    }
+    showToast(`${friendName} joined! +50 Launch Points credited`);
   };
 
   const handleReportListing = (id: string, reason: string) => {
@@ -781,6 +1532,10 @@ function AppShell({
         challenges: prev.challenges.map((c) =>
           c.id === challengeId ? { ...c, claimed: true } : c
         ),
+        walletTransactions: [
+          makeTx('earn', 'mission', `Quest Completed: ${target.title}`, target.rewardPoints, 'Mission quest'),
+          ...(prev.walletTransactions || []),
+        ],
       };
     });
   };
@@ -893,6 +1648,7 @@ function AppShell({
         { id: 'communities', label: t(state.language, 'navCommunities'), icon: <Users className="w-4 h-4" /> },
         { id: 'organisers', label: t(state.language, 'navOrganisers'), icon: <Building2 className="w-4 h-4" /> },
         { id: 'leaderboard', label: t(state.language, 'navLeaderboard'), icon: <Trophy className="w-4 h-4" /> },
+        { id: 'ambassador', label: t(state.language, 'navAmbassador'), icon: <Megaphone className="w-4 h-4" /> },
         { id: 'inbox', label: t(state.language, 'navInbox'), icon: <Inbox className="w-4 h-4" />, badge: unreadMessages || undefined },
       ],
     },
@@ -902,12 +1658,15 @@ function AppShell({
         { id: 'my-events', label: t(state.language, 'navMyEvents'), icon: <CalendarCheck className="w-4 h-4" /> },
         { id: 'saved', label: t(state.language, 'navSaved'), icon: <Bookmark className="w-4 h-4" /> },
         { id: 'collections', label: t(state.language, 'navCollections'), icon: <FolderKanban className="w-4 h-4" /> },
+        { id: 'wallet', label: t(state.language, 'navWallet'), icon: <Wallet className="w-4 h-4" /> },
+        { id: 'rewards', label: t(state.language, 'navRewards'), icon: <Gift className="w-4 h-4" /> },
         { id: 'organiser', label: t(state.language, 'navOrganiser'), icon: <Briefcase className="w-4 h-4" /> },
       ],
     },
     {
       group: 'Account & Support',
       items: [
+        { id: 'portfolio', label: t(state.language, 'navPortfolio'), icon: <Globe className="w-4 h-4" /> },
         { id: 'profile', label: t(state.language, 'navProfile'), icon: <User className="w-4 h-4" /> },
         { id: 'settings', label: t(state.language, 'navSettings'), icon: <Settings className="w-4 h-4" /> },
         { id: 'help', label: t(state.language, 'navHelp'), icon: <HelpCircle className="w-4 h-4" /> },
@@ -1089,14 +1848,96 @@ function AppShell({
               )}
             </button>
 
+            {/* Header Daily Streak Flame Counter + Milestones Popover */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  play('tap');
+                  setStreakPopoverOpen((v) => !v);
+                }}
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#F97316]/40 bg-[#F97316]/10 px-2.5 sm:px-3 text-xs font-semibold text-[#EA580C] dark:text-[#FB923C] hover:bg-[#F97316]/20 transition"
+                aria-label="Daily streak and milestones"
+              >
+                <Flame className="w-3.5 h-3.5 fill-current" />
+                <span className="font-mono-tabular">{state.profile.streakDays}d</span>
+              </button>
+
+              {streakPopoverOpen && (
+                <div className="absolute right-0 top-12 z-50 w-72 rounded-2xl border border-slate-200/90 bg-white p-4 text-xs shadow-2xl dark:border-slate-700/90 dark:bg-[#0F172A] space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 font-display text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                      <Flame className="w-4 h-4 text-[#F97316]" />
+                      <span>{state.profile.streakDays}-Day Launch Streak</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setStreakPopoverOpen(false)}
+                      className="rounded-lg p-1 text-slate-900/50 hover:bg-slate-900/5 dark:text-[#94A3B8] dark:hover:bg-white/10"
+                      aria-label="Close streak popover"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {[
+                      { days: 3, bonus: 30 },
+                      { days: 7, bonus: 75 },
+                      { days: 30, bonus: 200 },
+                    ].map((m) => {
+                      const done =
+                        state.profile.streakDays >= m.days ||
+                        (state.profile.streakMilestonesClaimed || []).includes(m.days);
+                      return (
+                        <div
+                          key={m.days}
+                          className="flex items-center justify-between rounded-xl bg-slate-900/[0.04] px-2.5 py-1.5 dark:bg-white/[0.05]"
+                        >
+                          <span className="font-semibold">
+                            {m.days}-day milestone
+                          </span>
+                          <span
+                            className={`font-mono-tabular font-bold ${
+                              done ? 'text-[#2DD4BF]' : 'text-[#CA8A04] dark:text-[#FACC15]'
+                            }`}
+                          >
+                            {done ? `Claimed +${m.bonus}` : `+${m.bonus} pts`}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={state.profile.lastCheckInDate === new Date().toISOString().slice(0, 10)}
+                      onClick={() => handleClaimDailyCheckIn()}
+                      className="aurora-cta-bg flex-1 min-h-[34px] rounded-xl px-3 text-[11px] font-semibold text-white disabled:opacity-45"
+                    >
+                      {state.profile.lastCheckInDate === new Date().toISOString().slice(0, 10)
+                        ? 'Checked in today'
+                        : 'Check in +15 pts'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('leaderboard')}
+                      className="min-h-[34px] rounded-xl border border-slate-900/15 px-3 text-[11px] font-semibold text-[#0F172A] dark:border-white/15 dark:text-[#F8FAFC]"
+                    >
+                      Tasks
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
-              onClick={() => {
-                play('modalOpen');
-                setPerksOpen(true);
-              }}
+              onClick={() => navigateTo('wallet')}
               className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#FACC15]/40 bg-[#FACC15]/10 px-2.5 sm:px-3 text-xs font-semibold text-[#A16207] dark:text-[#FACC15] hover:bg-[#FACC15]/20 transition"
-              aria-label="Open Launch Points & Perks Vault"
+              aria-label="Open Wallet & Launch Points"
+              title="Open Wallet"
             >
               <Coins className="w-3.5 h-3.5" />
               <span className="font-mono-tabular">{state.profile.points} pts</span>
@@ -1187,11 +2028,15 @@ function AppShell({
                     registeredIds={registeredIds}
                     compareIds={state.compareIds}
                     collectionBoards={state.collectionBoards}
+                    dailyChallenges={state.dailyChallenges || []}
+                    deadlineReminders={state.deadlineReminders || {}}
+                    currency={state.currency || 'INR'}
                     language={state.language}
                     reducedMotion={reducedMotion}
                     onSelectOpportunity={handleOpenOpportunity}
                     onToggleSave={handleToggleSave}
                     onToggleCompare={handleToggleCompare}
+                    onSetDeadlineReminder={handleSetDeadlineReminder}
                     onAddToBoard={handleAddToBoard}
                     onDismiss={handleDismiss}
                     onSurpriseMe={handleSurpriseMe}
@@ -1200,7 +2045,12 @@ function AppShell({
                     onOpenPerks={() => setPerksOpen(true)}
                     onOpenCalendar={() => navigateTo('calendar')}
                     onClaimDailyCheckIn={handleClaimDailyCheckIn}
+                    onClaimDailyChallenge={handleClaimDailyChallenge}
+                    onOpenLeaderboard={() => navigateTo('leaderboard')}
                     onRedeemPerk={handleRedeemPerk}
+                    onCopyReferralLink={handleReferralCopied}
+                    onSimulateFriendJoin={() => handleFriendJoinedReferral()}
+                    onOpenPortfolio={() => navigateTo('portfolio')}
                     onToast={(msg) => showToast(msg)}
                   />
                 )}
@@ -1214,11 +2064,14 @@ function AppShell({
                     compareIds={state.compareIds}
                     filterPresets={state.filterPresets}
                     collectionBoards={state.collectionBoards}
+                    deadlineReminders={state.deadlineReminders || {}}
+                    currency={state.currency || 'INR'}
                     language={state.language}
                     reducedMotion={reducedMotion}
                     onSelectOpportunity={handleOpenOpportunity}
                     onToggleSave={handleToggleSave}
                     onToggleCompare={handleToggleCompare}
+                    onSetDeadlineReminder={handleSetDeadlineReminder}
                     onAddToBoard={handleAddToBoard}
                     onSavePreset={(preset: SavedFilterPreset) => {
                       setState((prev) => ({
@@ -1245,12 +2098,15 @@ function AppShell({
                     recentlyViewedIds={state.recentlyViewedIds}
                     compareIds={state.compareIds}
                     registrations={state.registrations}
+                    deadlineReminders={state.deadlineReminders || {}}
+                    currency={state.currency || 'INR'}
                     language={state.language}
                     reducedMotion={reducedMotion}
                     onSelectOpportunity={handleOpenOpportunity}
                     onToggleSave={handleToggleSave}
                     onAssignCollection={handleAssignCollection}
                     onToggleCompare={handleToggleCompare}
+                    onSetDeadlineReminder={handleSetDeadlineReminder}
                     onOpenCompareModal={() => setCompareOpen(true)}
                   />
                 )}
@@ -1275,9 +2131,30 @@ function AppShell({
                     onSelectOpportunity={handleOpenOpportunity}
                     onOpenSafetySheet={() => setInfoModal('safety')}
                     onOpenOrganiserStudio={() => navigateTo('organiser')}
+                    onOpenPortfolio={() => navigateTo('portfolio')}
                     onOpenPerks={() => setPerksOpen(true)}
                     onRerunOnboarding={() => setOnboardingScreen('wizard')}
                     onReferralCopied={handleReferralCopied}
+                    onSimulateFriendJoin={() => handleFriendJoinedReferral()}
+                    onToast={(msg) => showToast(msg)}
+                  />
+                )}
+
+                {activePage === 'portfolio' && (
+                  <PortfolioPage
+                    profile={state.profile}
+                    allMatches={allMatchesUnfiltered}
+                    registrations={state.registrations}
+                    reducedMotion={reducedMotion}
+                    isSharedView={Boolean(sharedPortfolioUser)}
+                    onExitSharedView={() => {
+                      setSharedPortfolioUser(null);
+                      navigateTo('home');
+                    }}
+                    onOpenCertificate={(reg) => setSelectedCertificateReg(reg)}
+                    onSelectOpportunity={handleOpenOpportunity}
+                    onOpenMyEvents={() => navigateTo('my-events')}
+                    onOpenProfileSettings={() => navigateTo('profile')}
                     onToast={(msg) => showToast(msg)}
                   />
                 )}
@@ -1287,9 +2164,61 @@ function AppShell({
                     opportunities={allOpportunities}
                     registrations={state.registrations}
                     language={state.language}
+                    proUnlocked={Boolean(state.organiserProUnlocked)}
+                    organiserPlanTier={state.organiserPlanTier || 'free'}
+                    currency={state.currency || 'INR'}
+                    applicants={state.organiserApplicants || INITIAL_ORGANISER_APPLICANTS}
+                    savedCount={state.savedIds.length}
+                    onUnlockPro={handleUnlockOrganiserPro}
+                    onUpgradePlan={handleUpgradeOrganiserPlan}
+                    onChangeCurrency={handleChangeCurrency}
+                    onUpdateApplicantStatus={handleUpdateApplicantStatus}
+                    onCheckInApplicant={handleCheckInApplicant}
                     onCreateOpportunity={handleCreateOpportunity}
                     onVerifyCustomOrganiser={handleVerifyCustomOrganiser}
                     onSelectOpportunity={handleOpenOpportunity}
+                    onToast={(msg) => showToast(msg)}
+                  />
+                )}
+
+                {activePage === 'wallet' && (
+                  <WalletPage
+                    profile={state.profile}
+                    currency={state.currency || 'INR'}
+                    transactions={state.walletTransactions || []}
+                    reducedMotion={reducedMotion}
+                    onChangeCurrency={handleChangeCurrency}
+                    onOpenRewardsStore={() => navigateTo('rewards')}
+                    onOpenLeaderboard={() => navigateTo('leaderboard')}
+                    onOpenMyEvents={() => navigateTo('my-events')}
+                    onClaimDailyCheckIn={handleClaimDailyCheckIn}
+                    onCopyReferralLink={handleReferralCopied}
+                    onSimulateFriendJoin={() => handleFriendJoinedReferral()}
+                    onToast={(msg) => showToast(msg)}
+                  />
+                )}
+
+                {activePage === 'rewards' && (
+                  <RewardsStorePage
+                    profile={state.profile}
+                    currency={state.currency || 'INR'}
+                    redeemedRewardIds={state.redeemedRewardIds || []}
+                    redeemedCoupons={state.redeemedCoupons || []}
+                    reducedMotion={reducedMotion}
+                    onRedeemReward={handleRedeemReward}
+                    onApplyUnlockedReward={handleApplyUnlockedReward}
+                    onOpenWallet={() => navigateTo('wallet')}
+                    onToast={(msg) => showToast(msg)}
+                  />
+                )}
+
+                {activePage === 'ambassador' && (
+                  <AmbassadorPage
+                    profile={state.profile}
+                    application={state.ambassadorApplication || INITIAL_AMBASSADOR_APPLICATION}
+                    reducedMotion={reducedMotion}
+                    onSubmitApplication={handleSubmitAmbassador}
+                    onCopyReferralLink={handleReferralCopied}
                   />
                 )}
 
@@ -1317,6 +2246,8 @@ function AppShell({
                     savedIds={state.savedIds}
                     onSelectOpportunity={handleOpenOpportunity}
                     onCancelRegistration={handleCancelRegistration}
+                    onCompleteOpportunity={handleCompleteRegistration}
+                    onOpenCertificate={(reg) => setSelectedCertificateReg(reg)}
                     onToast={(msg) => showToast(msg)}
                   />
                 )}
@@ -1424,7 +2355,17 @@ function AppShell({
                   <LeaderboardPage
                     profile={state.profile}
                     challenges={state.challenges}
+                    dailyChallenges={state.dailyChallenges || []}
                     onClaimChallenge={handleClaimChallenge}
+                    onClaimDailyChallenge={handleClaimDailyChallenge}
+                    onUpdateCollege={(college) => {
+                      setState((prev) => ({
+                        ...prev,
+                        profile: { ...prev.profile, college },
+                      }));
+                      showToast(`Updated college to ${college}`);
+                    }}
+                    onClaimDailyCheckIn={handleClaimDailyCheckIn}
                   />
                 )}
 
@@ -1527,6 +2468,12 @@ function AppShell({
                   <AdminPortalPage
                     profile={state.profile}
                     opportunities={allOpportunities}
+                    adminRevenue={state.adminRevenue || INITIAL_ADMIN_REVENUE}
+                    currency={state.currency || 'INR'}
+                    onChangeCurrency={handleChangeCurrency}
+                    onUpdateAdminPlan={handleUpdateAdminPlan}
+                    onUpdateAdminPromotion={handleUpdateAdminPromotion}
+                    onModeratePayout={handleModeratePayout}
                     onUpdateOpportunityStatus={(id, status) => {
                       if (status === 'rejected') {
                         setState((prev) => ({
@@ -1731,16 +2678,34 @@ function AppShell({
             registrationRecord={state.registrations.find(
               (r) => r.opportunityId === selectedMatch.opportunity.id && r.status !== 'cancelled'
             )}
+            deadlineReminder={(state.deadlineReminders || {})[selectedMatch.opportunity.id]}
+            currency={state.currency || 'INR'}
             language={state.language}
             reducedMotion={reducedMotion}
             onClose={() => setSelectedOpportunityId(null)}
             onSelectOpportunity={handleOpenOpportunity}
             onToggleSave={handleToggleSave}
             onToggleCompare={handleToggleCompare}
+            onSetDeadlineReminder={handleSetDeadlineReminder}
             onRegister={handleRegister}
             onReportListing={handleReportListing}
             onAskOrganiser={(opp, q) => handleOpenInboxForOrganiser(opp.organiser, opp.title, q)}
             onShareSuccess={() => handleShareSuccess(selectedMatch.opportunity.id)}
+            onToast={(msg) => showToast(msg)}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {selectedCertificateReg && (
+          <CertificateModal
+            registration={selectedCertificateReg}
+            opportunity={allOpportunities.find(
+              (o) => o.id === selectedCertificateReg.opportunityId
+            )}
+            profile={state.profile}
+            reducedMotion={reducedMotion}
+            onClose={() => setSelectedCertificateReg(null)}
             onToast={(msg) => showToast(msg)}
           />
         )}

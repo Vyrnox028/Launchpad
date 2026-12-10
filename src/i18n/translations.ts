@@ -29,6 +29,10 @@ type TranslationDict = {
   navHelp: string;
   navSettings: string;
   navProfile: string;
+  navPortfolio: string;
+  navWallet: string;
+  navRewards: string;
+  navAmbassador: string;
   navOrganiser: string;
   onboardingWelcomeTitle: string;
   onboardingWelcomeSubtitle: string;
@@ -111,6 +115,10 @@ const EN: TranslationDict = {
   navHelp: 'Help Center',
   navSettings: 'Settings',
   navProfile: 'Profile',
+  navPortfolio: 'Portfolio',
+  navWallet: 'Wallet',
+  navRewards: 'Rewards Store',
+  navAmbassador: 'Ambassador',
   navOrganiser: 'Organiser Studio',
   onboardingWelcomeTitle: 'Discover opportunities made for you.',
   onboardingWelcomeSubtitle:
@@ -194,6 +202,10 @@ const HI: TranslationDict = {
   navHelp: 'सहायता',
   navSettings: 'सेटिंग्स',
   navProfile: 'प्रोफ़ाइल',
+  navPortfolio: 'पोर्टफोलियो',
+  navWallet: 'वॉलेट',
+  navRewards: 'रिवॉर्ड्स स्टोर',
+  navAmbassador: 'एंबेसडर',
   navOrganiser: 'आयोजक स्टूडियो',
   onboardingWelcomeTitle: 'अपने लिए बने अवसर खोजें।',
   onboardingWelcomeSubtitle:

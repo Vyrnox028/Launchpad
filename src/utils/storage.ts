@@ -5,10 +5,17 @@ import {
   UserProfile,
 } from '../types/launchpad';
 import {
+  INITIAL_ADMIN_REVENUE,
+  INITIAL_AMBASSADOR_APPLICATION,
+  INITIAL_WALLET_TRANSACTIONS,
+} from '../data/earningData';
+import {
+  getDailyChallengesForDate,
   INITIAL_CHALLENGES,
   INITIAL_COLLECTION_BOARDS,
   INITIAL_COMMUNITIES,
   INITIAL_INBOX_THREADS,
+  INITIAL_ORGANISER_APPLICANTS,
 } from '../data/socialData';
 
 const STORAGE_KEY = 'launchpad_state_v2';
@@ -132,15 +139,38 @@ export const DEFAULT_PROFILE: UserProfile = {
     defaultSharePhone: false,
     defaultShareSkills: true,
   },
-  points: 60,
-  streakDays: 3,
-  unlockedBadges: ['first-liftoff'],
+  points: 165,
+  streakDays: 4,
+  unlockedBadges: ['first-liftoff', 'explorer'],
   onboardingComplete: false,
   referralCode: 'LAUNCH-AURORA-26',
+  referralCount: 2,
+  referralHistory: [
+    {
+      id: 'ref-seed-1',
+      friendName: 'Riya Sharma',
+      city: 'Pune',
+      joinedAtISO: new Date(Date.now() - 4 * 24 * 3600 * 1000).toISOString(),
+      bonusPoints: 50,
+    },
+    {
+      id: 'ref-seed-2',
+      friendName: 'Kabir Mehta',
+      city: 'Bengaluru',
+      joinedAtISO: new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString(),
+      bonusPoints: 50,
+    },
+  ],
   redeemedPerks: [],
-  priorityPassBalance: 0,
+  priorityPassBalance: 1,
   role: 'user',
-  rank: 'Cadet',
+  rank: 'Pathfinder',
+  college: 'RV College of Engineering',
+  streakMilestonesClaimed: [3],
+  unlockedThemes: [],
+  unlockedFrames: [],
+  activeAvatarFrame: undefined,
+  unlockedStoreCerts: [],
   targetRole: 'Frontend Engineer',
   availability: 'weekends',
 };
@@ -186,7 +216,66 @@ export const DEFAULT_APP_STATE: AppState = {
   dismissedIds: [],
   recentlyViewedIds: [],
   compareIds: [],
-  registrations: [],
+  registrations: [
+    {
+      id: 'reg-seed-upcoming-1',
+      ticketCode: 'LP-HYD-408',
+      opportunityId: 'opp-hyd-quantum-sci',
+      opportunityTitle: 'Applied BioTech & Quantum Computing Colloquium',
+      organiserId: 'org-deccan-sci',
+      organiserName: 'Deccan Open Science Forum',
+      registeredAtISO: new Date(Date.now() - 1 * 24 * 3600 * 1000).toISOString(),
+      status: 'upcoming',
+      sharedFields: {
+        name: 'Aarav',
+        email: null,
+        phone: null,
+        city: 'Bengaluru',
+        skills: ['React', 'TypeScript', 'UI/UX Design'],
+      },
+      priorityBoosted: false,
+    },
+    {
+      id: 'reg-seed-completed-1',
+      ticketCode: 'LP-FIG-204',
+      opportunityId: 'opp-blr-figma-systems',
+      opportunityTitle: 'Design Systems & Micro-Interactions Lab',
+      organiserId: 'org-craft-guild',
+      organiserName: 'PixelCraft Guild India',
+      registeredAtISO: new Date(Date.now() - 18 * 24 * 3600 * 1000).toISOString(),
+      completedAtISO: new Date(Date.now() - 15 * 24 * 3600 * 1000).toISOString(),
+      certificateId: 'LP-CERT-DSML-8841',
+      status: 'completed',
+      sharedFields: {
+        name: 'Aarav',
+        email: null,
+        phone: null,
+        city: 'Bengaluru',
+        skills: ['Figma', 'UI/UX Design', 'React'],
+      },
+      priorityBoosted: true,
+    },
+    {
+      id: 'reg-seed-completed-2',
+      ticketCode: 'LP-PIT-119',
+      opportunityId: 'opp-del-founder-pitch',
+      opportunityTitle: 'Zero-to-One Seed Pitch Arena',
+      organiserId: 'org-north-sparks',
+      organiserName: 'NorthStar Builders Network',
+      registeredAtISO: new Date(Date.now() - 32 * 24 * 3600 * 1000).toISOString(),
+      completedAtISO: new Date(Date.now() - 29 * 24 * 3600 * 1000).toISOString(),
+      certificateId: 'LP-CERT-Z1PA-5293',
+      status: 'completed',
+      sharedFields: {
+        name: 'Aarav',
+        email: null,
+        phone: null,
+        city: 'Bengaluru',
+        skills: ['TypeScript', 'UI/UX Design'],
+      },
+      priorityBoosted: false,
+    },
+  ],
   customOpportunities: [],
   notifications: INITIAL_NOTIFICATIONS,
   reportedIds: [],
@@ -194,6 +283,18 @@ export const DEFAULT_APP_STATE: AppState = {
   communities: INITIAL_COMMUNITIES,
   inboxThreads: INITIAL_INBOX_THREADS,
   challenges: INITIAL_CHALLENGES,
+  dailyChallengesDate: new Date().toISOString().slice(0, 10),
+  dailyChallenges: getDailyChallengesForDate(new Date().toISOString().slice(0, 10)),
+  deadlineReminders: {},
+  organiserProUnlocked: false,
+  organiserPlanTier: 'free',
+  organiserApplicants: INITIAL_ORGANISER_APPLICANTS,
+  currency: 'INR',
+  walletTransactions: INITIAL_WALLET_TRANSACTIONS,
+  redeemedRewardIds: [],
+  redeemedCoupons: [],
+  ambassadorApplication: INITIAL_AMBASSADOR_APPLICATION,
+  adminRevenue: INITIAL_ADMIN_REVENUE,
   filterPresets: [
     {
       id: 'preset-free-weekend',
@@ -221,12 +322,28 @@ export const storageRepository = {
       const parsed = JSON.parse(raw) as Partial<AppState>;
       const legacyTheme = parsed.theme === 'light' ? 'daybreak-light' : 'aurora-night';
 
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const isSameDailyDate = parsed.dailyChallengesDate === todayKey;
+
       return {
         ...DEFAULT_APP_STATE,
         ...parsed,
         profile: {
           ...DEFAULT_PROFILE,
           ...(parsed.profile || {}),
+          college: parsed.profile?.college || DEFAULT_PROFILE.college,
+          streakMilestonesClaimed: Array.isArray(parsed.profile?.streakMilestonesClaimed)
+            ? parsed.profile!.streakMilestonesClaimed
+            : DEFAULT_PROFILE.streakMilestonesClaimed,
+          unlockedThemes: Array.isArray(parsed.profile?.unlockedThemes)
+            ? parsed.profile!.unlockedThemes
+            : [],
+          unlockedFrames: Array.isArray(parsed.profile?.unlockedFrames)
+            ? parsed.profile!.unlockedFrames
+            : [],
+          unlockedStoreCerts: Array.isArray(parsed.profile?.unlockedStoreCerts)
+            ? parsed.profile!.unlockedStoreCerts
+            : [],
           socialLinks: {
             ...DEFAULT_PROFILE.socialLinks,
             ...(parsed.profile?.socialLinks || {}),
@@ -246,6 +363,14 @@ export const storageRepository = {
             typeof parsed.profile?.priorityPassBalance === 'number'
               ? parsed.profile.priorityPassBalance
               : 0,
+          referralCount:
+            typeof parsed.profile?.referralCount === 'number'
+              ? parsed.profile.referralCount
+              : DEFAULT_PROFILE.referralCount,
+          referralHistory:
+            Array.isArray(parsed.profile?.referralHistory)
+              ? parsed.profile!.referralHistory
+              : DEFAULT_PROFILE.referralHistory,
           preferences: {
             ...DEFAULT_PROFILE.preferences,
             ...(parsed.profile?.preferences || {}),
@@ -255,6 +380,10 @@ export const storageRepository = {
             ...(parsed.profile?.privacy || {}),
           },
         },
+        registrations:
+          Array.isArray(parsed.registrations) && parsed.registrations.length > 0
+            ? parsed.registrations
+            : DEFAULT_APP_STATE.registrations,
         settings: {
           appearance: {
             ...DEFAULT_SETTINGS.appearance,
@@ -303,6 +432,38 @@ export const storageRepository = {
           Array.isArray(parsed.challenges) && parsed.challenges.length > 0
             ? parsed.challenges
             : INITIAL_CHALLENGES,
+        dailyChallengesDate: todayKey,
+        dailyChallenges:
+          isSameDailyDate &&
+          Array.isArray(parsed.dailyChallenges) &&
+          parsed.dailyChallenges.length > 0
+            ? parsed.dailyChallenges
+            : getDailyChallengesForDate(todayKey),
+        deadlineReminders:
+          parsed.deadlineReminders && typeof parsed.deadlineReminders === 'object'
+            ? parsed.deadlineReminders
+            : {},
+        organiserProUnlocked: Boolean(parsed.organiserProUnlocked),
+        organiserPlanTier: parsed.organiserPlanTier || 'free',
+        organiserApplicants:
+          Array.isArray(parsed.organiserApplicants) && parsed.organiserApplicants.length > 0
+            ? parsed.organiserApplicants
+            : INITIAL_ORGANISER_APPLICANTS,
+        currency: parsed.currency === 'USD' ? 'USD' : 'INR',
+        walletTransactions:
+          Array.isArray(parsed.walletTransactions) && parsed.walletTransactions.length > 0
+            ? parsed.walletTransactions
+            : INITIAL_WALLET_TRANSACTIONS,
+        redeemedRewardIds: Array.isArray(parsed.redeemedRewardIds) ? parsed.redeemedRewardIds : [],
+        redeemedCoupons: Array.isArray(parsed.redeemedCoupons) ? parsed.redeemedCoupons : [],
+        ambassadorApplication:
+          parsed.ambassadorApplication && typeof parsed.ambassadorApplication === 'object'
+            ? parsed.ambassadorApplication
+            : INITIAL_AMBASSADOR_APPLICATION,
+        adminRevenue:
+          parsed.adminRevenue && typeof parsed.adminRevenue === 'object'
+            ? parsed.adminRevenue
+            : INITIAL_ADMIN_REVENUE,
         accessibility: {
           ...DEFAULT_SETTINGS.accessibility,
           ...(parsed.accessibility || {}),

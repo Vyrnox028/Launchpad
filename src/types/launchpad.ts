@@ -119,14 +119,21 @@ export type ActivePage =
   | 'inbox'
   | 'compare'
   | 'resources'
+  | 'wallet'
+  | 'rewards'
+  | 'ambassador'
   | 'admin'
   | 'help'
   | 'feedback'
   | 'legal'
   | 'profile'
+  | 'portfolio'
   | 'organiser'
   | 'settings'
   | 'not-found';
+
+export type CurrencyCode = 'INR' | 'USD';
+export type OrganiserPlanTier = 'free' | 'pro' | 'institution';
 
 export interface LaunchPerk {
   id: PerkId;
@@ -259,6 +266,14 @@ export interface SocialLinks {
   twitter?: string;
 }
 
+export interface ReferralEntry {
+  id: string;
+  friendName: string;
+  city: string;
+  joinedAtISO: string;
+  bonusPoints: number;
+}
+
 export interface UserProfile {
   name: string;
   username: string;
@@ -281,11 +296,19 @@ export interface UserProfile {
   unlockedBadges: string[];
   onboardingComplete: boolean;
   referralCode: string;
+  referralCount?: number;
+  referralHistory?: ReferralEntry[];
   lastCheckInDate?: string;
   redeemedPerks: PerkId[];
   priorityPassBalance: number;
   role?: UserRole;
   rank?: UserRank;
+  college?: string;
+  streakMilestonesClaimed?: number[];
+  unlockedThemes?: ResolvedThemeId[];
+  unlockedFrames?: string[];
+  activeAvatarFrame?: string;
+  unlockedStoreCerts?: string[];
   targetRole?: string;
   availability?: 'full-time' | 'part-time' | 'weekends' | 'flexible';
   teamId?: string;
@@ -348,6 +371,9 @@ export interface Opportunity {
   isFree: boolean;
   priceAmount?: number;
   priceLabel: string;
+  isPaidOpportunity?: boolean;
+  paidAmountInr?: number;
+  paidCategory?: 'bounty' | 'gig' | 'internship';
   requiredSkills: string[];
   requirements: string[];
   learningTips: Record<string, string>;
@@ -392,8 +418,11 @@ export interface RegistrationRecord {
   opportunityId: string;
   opportunityTitle: string;
   organiserId: string;
+  organiserName?: string;
   registeredAtISO: string;
-  status?: 'upcoming' | 'past' | 'cancelled';
+  completedAtISO?: string;
+  certificateId?: string;
+  status?: 'upcoming' | 'past' | 'completed' | 'cancelled';
   sharedFields: {
     name: string;
     email: string | null;
@@ -482,6 +511,28 @@ export interface ChallengeItem {
   claimed: boolean;
 }
 
+export interface DailyChallengeItem extends ChallengeItem {
+  actionType: 'save' | 'apply' | 'remind' | 'explore';
+}
+
+export type DeadlineReminderLead = '1d' | '1h';
+
+export interface OrganiserApplicant {
+  id: string;
+  opportunityId: string;
+  opportunityTitle: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  city: string;
+  skills: string[];
+  status: 'pending' | 'accepted' | 'rejected';
+  checkedIn: boolean;
+  ticketCode: string;
+  appliedAtISO: string;
+  priorityBoosted?: boolean;
+}
+
 export interface SavedFilterPreset {
   id: string;
   name: string;
@@ -502,6 +553,104 @@ export interface FeedbackSubmission {
   createdAtISO: string;
 }
 
+export interface WalletTransaction {
+  id: string;
+  type: 'earn' | 'spend';
+  category:
+    | 'mission'
+    | 'referral'
+    | 'attendance'
+    | 'streak'
+    | 'reward'
+    | 'bounty'
+    | 'ambassador';
+  title: string;
+  amountPoints: number;
+  timestampISO: string;
+  meta?: string;
+}
+
+export type RewardCategory = 'theme' | 'frame' | 'certificate' | 'coupon';
+
+export interface RewardStoreItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: RewardCategory;
+  costPoints: number;
+  themeId?: ResolvedThemeId;
+  frameId?: string;
+  certificateTitle?: string;
+  partnerName?: string;
+  couponCodePrefix?: string;
+  previewAccent: string;
+}
+
+export interface RedeemedCoupon {
+  id: string;
+  itemId: string;
+  title: string;
+  partnerName: string;
+  code: string;
+  redeemedAtISO: string;
+}
+
+export interface AmbassadorApplication {
+  status: 'not-applied' | 'submitted' | 'approved';
+  tier: 'Campus Envoy' | 'City Captain' | 'Regional Lead';
+  collegeOrOrg: string;
+  city: string;
+  socialHandle: string;
+  motivation: string;
+  submittedAtISO?: string;
+}
+
+export interface AdminMonthlyRevenuePoint {
+  month: string;
+  subscriptions: number;
+  promoted: number;
+  verification: number;
+  commission: number;
+  total: number;
+}
+
+export interface AdminPlanConfig {
+  id: OrganiserPlanTier;
+  name: string;
+  tagline: string;
+  priceInr: number;
+  features: string[];
+  subscribers: number;
+}
+
+export interface AdminPromotionItem {
+  id: string;
+  title: string;
+  organiserName: string;
+  kind: 'featured-listing' | 'sponsored-challenge';
+  priceInr: number;
+  scheduledDate: string;
+  status: 'pending' | 'approved' | 'rejected';
+}
+
+export interface AdminPayoutItem {
+  id: string;
+  recipientName: string;
+  recipientType: 'user' | 'organiser';
+  reason: string;
+  amountInr: number;
+  status: 'pending' | 'approved' | 'rejected';
+  requestedAtISO: string;
+}
+
+export interface AdminRevenueState {
+  monthlySeries: AdminMonthlyRevenuePoint[];
+  plans: AdminPlanConfig[];
+  promotions: AdminPromotionItem[];
+  payouts: AdminPayoutItem[];
+  rewardsFulfillmentCostInr: number;
+}
+
 export interface AppState {
   profile: UserProfile;
   settings: AllSettings;
@@ -520,6 +669,18 @@ export interface AppState {
   communities: CommunityGroup[];
   inboxThreads: InboxThread[];
   challenges: ChallengeItem[];
+  dailyChallengesDate?: string;
+  dailyChallenges?: DailyChallengeItem[];
+  deadlineReminders?: Record<string, DeadlineReminderLead>;
+  organiserProUnlocked?: boolean;
+  organiserPlanTier?: OrganiserPlanTier;
+  organiserApplicants?: OrganiserApplicant[];
+  currency?: CurrencyCode;
+  walletTransactions?: WalletTransaction[];
+  redeemedRewardIds?: string[];
+  redeemedCoupons?: RedeemedCoupon[];
+  ambassadorApplication?: AmbassadorApplication;
+  adminRevenue?: AdminRevenueState;
   filterPresets: SavedFilterPreset[];
   feedbackSubmissions: FeedbackSubmission[];
   whatsNewDismissed: boolean;
